@@ -2,67 +2,71 @@
   "version": 1,
   "tasks": [
     {
-      "id": "t1",
+      "id": "t_1795744800000",
       "text": "整理周会纪要，发给产品组",
       "p": 1,
-      "at": 1764250000000
+      "createdAt": 1795744800000,
+      "order": 0
     },
     {
-      "id": "t2",
+      "id": "t_1795744860000",
       "text": "把悬浮窗的收起动画调到 420ms",
       "p": 0,
-      "at": 1764251000000
+      "createdAt": 1795744860000,
+      "order": 1
     },
     {
-      "id": "t3",
+      "id": "t_1795744920000",
       "text": "看 desk-todo 的托盘实现",
       "p": 0,
-      "at": 1764252000000
+      "createdAt": 1795744920000,
+      "order": 2
     },
     {
-      "id": "t4",
+      "id": "t_1795744980000",
       "text": "给 README 补一张形态对照图",
       "p": 0,
-      "at": 1764253000000
+      "createdAt": 1795744980000,
+      "order": 3
     },
     {
-      "id": "t5",
+      "id": "t_1795745040000",
       "text": "确认 Alt+Space 会不会被占用",
       "p": 0,
-      "at": 1764254000000
+      "createdAt": 1795745040000,
+      "order": 4
     }
   ],
   "archived": [
     {
-      "id": "a1",
-      "text": "回复设计评审的邮件",
+      "id": "a_1795744800000",
+      "text": "回邮件给设计组",
       "p": 0,
-      "doneAt": 1764240000000
+      "doneAt": 1795744800000
     },
     {
-      "id": "a2",
-      "text": "把原型 A 的间距统一成 8 的倍数",
+      "id": "a_1795744890000",
+      "text": "订周五会议室",
       "p": 0,
-      "doneAt": 1764230000000
+      "doneAt": 1795741200000
     },
     {
-      "id": "a3",
-      "text": "装好 Node 24 和 electron",
+      "id": "a_1795744980000",
+      "text": "更新项目 README",
       "p": 0,
-      "doneAt": 1764220000000
+      "doneAt": 1795737600000
     }
   ],
   "settings": {
-    "mode": "rail",
+    "mode": "pill",
     "theme": "mist",
     "glass": 88,
     "alwaysOnTop": true,
     "showInTaskbar": false,
     "rememberPosition": true,
-    "bounds": {
-      "x": 1088,
-      "y": 72
-    },
-    "collapsed": true
+    "bounds": null,
+    "collapsed": false,
+    "railSide": "right",
+    "railRatio": 0.5
   }
 }

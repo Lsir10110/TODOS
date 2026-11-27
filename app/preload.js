@@ -19,6 +19,10 @@ contextBridge.exposeInMainWorld('api', {
   dragMove: (p) => ipcRenderer.send('win:drag-move', p),
   dragEnd: () => ipcRenderer.send('win:drag-end'),
 
+  railDrag: (p) => ipcRenderer.send('win:rail-drag', p),
+  railDragEnd: () => ipcRenderer.send('win:rail-drag-end'),
+  onRailSide: (cb) => ipcRenderer.on('win:rail-side', (_e, side) => cb(side)),
+
   hide: () => ipcRenderer.send('win:hide'),
   quit: () => ipcRenderer.send('app:quit'),
   revealData: () => ipcRenderer.invoke('app:reveal-data'),

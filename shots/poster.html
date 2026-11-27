@@ -54,7 +54,7 @@
 </head>
 <body>
   <header>
-    <h1>便签 TODO · v0.1.1 实现效果</h1>
+    <h1>便签 TODO · v0.1.3 实现效果</h1>
     <em>Electron 实机截图 · 2× DPI</em>
   </header>
   <p class="sub">A 版玻璃 UI + 三种收起形态；以下均为应用窗口的真实渲染结果，不是设计稿。</p>
@@ -88,8 +88,8 @@
         <div class="shot rail"><img src="shot-rail.png" alt="边缘条"></div>
         <div class="meta">
           <b>边缘条</b>
-          <span>12 × 132 · 贴屏幕右缘</span>
-          <small>悬停探头到 36px；12px 宽度靠 <code>type:'toolbar'</code> 绕开 Windows 窗口最小宽度限制。</small>
+          <span>12 × 132 · 贴左/右缘 · 垂直可拖</span>
+          <small>按住上下拖，跨屏幕中线换边，上下留 16px；悬停探头到 36px。12px 宽度靠 <code>type:'toolbar'</code> 绕开 Windows 窗口最小宽度限制。</small>
         </div>
       </div>
 
@@ -108,6 +108,7 @@
         <li>主题 4 套 · 玻璃浓度 · 置顶</li>
         <li>原子写 + 每日备份（留 7 天）</li>
         <li>位置记忆（含手拖收起态）</li>
+        <li>边缘条可上下拖 · 自动换边</li>
         <li>清单导入 / 导出（JSON 去重合并）</li>
       </ul>
       <b>下一步</b>

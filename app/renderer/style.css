@@ -158,8 +158,12 @@ header{
 .row.done .check{background:var(--accent);border-color:var(--accent);color:#fff}
 .row.vanish{max-height:0;opacity:0;padding-top:0;padding-bottom:0;overflow:hidden}
 
-.empty{text-align:center;color:var(--ink-3);font-size:12px;padding:34px 10px;line-height:1.9}
-.empty span{display:block;font-size:26px;margin-bottom:6px;opacity:.5}
+.empty{text-align:center;color:var(--ink-3);font-size:12px;padding:30px 10px;line-height:1.9}
+.empty span{
+  display:grid;place-items:center;width:46px;height:46px;margin:0 auto 10px;
+  border-radius:50%;font-size:21px;line-height:1;color:var(--accent);
+  background:var(--accent-soft);opacity:.9;
+}
 
 /* ---------------- 归档条 ---------------- */
 .arch-strip{
@@ -276,6 +280,8 @@ body.urgent .orb .dot{display:block}
 }
 body.is-collapsed[data-shape="rail"] .rail{display:flex}
 body.is-collapsed[data-shape="rail"] .floater{border-radius:9px 0 0 9px}
+/* 拖到屏幕左缘时，圆角翻到右侧 */
+body[data-rail="left"].is-collapsed[data-shape="rail"] .floater{border-radius:0 9px 9px 0}
 
 .rail .mark{
   width:3px;height:18px;border-radius:2px;flex:none;
@@ -286,8 +292,11 @@ body.is-collapsed[data-shape="rail"] .floater{border-radius:9px 0 0 9px}
   font-size:10px;font-weight:700;color:var(--accent);line-height:1;letter-spacing:0;
 }
 body.peeking .floater{border-radius:10px 0 0 10px}
+body[data-rail="left"].peeking .floater{border-radius:0 10px 10px 0}
 
 body.dragging .pill,body.dragging .orb{cursor:grabbing}
+body.rail-dragging .rail{cursor:grabbing}
+body.rail-dragging .floater{transition:none}
 
 /* ============================================================
    设置 / 归档面板
@@ -455,6 +464,10 @@ kbd{
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
 /* ---------------- 无障碍 / 回退 ---------------- */
+button:focus-visible,a:focus-visible,input:focus-visible,[tabindex]:focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px;
+}
+.composer:focus-within .plus{background:rgba(91,124,250,.22)}
 @media (prefers-reduced-transparency: reduce){
   .floater{background:#f8faff;backdrop-filter:none;-webkit-backdrop-filter:none}
   .sheet{background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}

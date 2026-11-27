@@ -185,18 +185,76 @@
     });
   }
 
+  function setRailSide(side) {
+    document.body.dataset.rail = side === 'left' ? 'left' : 'right';
+  }
+
   function bindRail() {
     const rail = $('#rail');
-    rail.addEventListener('click', () => expand());
+    let down = false;
+    let moved = 0;
+    let dragging = false;
+    let peeked = false;
+    let sx = 0;
+    let sy = 0;
+
     rail.addEventListener('pointerenter', () => {
-      if (!view.collapsed || view.mode !== 'rail') return;
+      if (!view.collapsed || view.mode !== 'rail' || dragging) return;
+      peeked = true;
       document.body.classList.add('peeking');
       if (api) api.peek(true);
     });
     rail.addEventListener('pointerleave', () => {
-      if (!document.body.classList.contains('peeking')) return;
+      if (dragging) return;
+      if (!peeked) return;
+      peeked = false;
       document.body.classList.remove('peeking');
       if (api) api.peek(false);
+    });
+
+    rail.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      down = true;
+      moved = 0;
+      dragging = false;
+      sx = e.screenX;
+      sy = e.screenY;
+      try { rail.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+      e.preventDefault();
+    });
+
+    rail.addEventListener('pointermove', (e) => {
+      if (!down) return;
+      moved = Math.max(moved, Math.abs(e.screenX - sx) + Math.abs(e.screenY - sy));
+      if (!dragging && moved > 4) {
+        // 真正拖动：先取消探头宽度，再沿屏幕边缘跟手
+        dragging = true;
+        peeked = false;
+        document.body.classList.remove('peeking');
+        document.body.classList.add('rail-dragging');
+        if (api) api.peek(false);
+      }
+      if (dragging && api) api.railDrag({ x: e.screenX, y: e.screenY });
+    });
+
+    function end() {
+      if (!down) return;
+      down = false;
+      const wasDragging = dragging;
+      dragging = false;
+      document.body.classList.remove('rail-dragging');
+      if (wasDragging && api) api.railDragEnd();
+      if (!wasDragging && moved < 5) expand();
+    }
+
+    rail.addEventListener('pointerup', end);
+    rail.addEventListener('pointercancel', () => {
+      if (!down) return;
+      down = false;
+      const wasDragging = dragging;
+      dragging = false;
+      document.body.classList.remove('rail-dragging');
+      if (wasDragging && api) api.railDragEnd();
     });
   }
 
@@ -503,6 +561,7 @@
       view = Object.assign(view, data.view || {});
 
       document.body.dataset.shape = view.mode || 'pill';
+      setRailSide(view.railSide);
       document.body.classList.toggle('is-collapsed', !!view.collapsed);
 
       applyTheme(S.settings.theme);
@@ -524,6 +583,7 @@
       view = Object.assign(view, st);
       if (view.mode) S.settings.mode = view.mode;
       document.body.dataset.shape = view.mode || 'pill';
+      setRailSide(view.railSide);
       document.body.classList.toggle('is-collapsed', !!view.collapsed);
       if (view.collapsed !== wasCollapsed) {
         if (view.collapsed) closeSheets();
@@ -538,6 +598,8 @@
       if (view.collapsed) expand();
       setTimeout(() => openSheet('#settings'), 140);
     });
+
+    if (api.onRailSide) api.onRailSide((side) => setRailSide(side));
   }
 
   boot();

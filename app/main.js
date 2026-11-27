@@ -37,6 +37,7 @@ const COLLAPSED = {
   rail: { width: 12,  height: 132 }   // 边缘条
 };
 const RAIL_PEEK = 36;                 // 悬停"探头"宽度
+const RAIL_MARGIN = 16;               // 边缘条离屏幕上下边的安全距离
 const MODES = ['pill', 'orb', 'rail'];
 
 const DEFAULTS = {
@@ -51,7 +52,9 @@ const DEFAULTS = {
     showInTaskbar: false,
     rememberPosition: true,
     bounds: null,             // 展开态矩形 {x,y}
-    collapsed: false
+    collapsed: false,
+    railSide: 'right',        // 边缘条停靠侧：left / right
+    railRatio: 0.5            // 边缘条中心在屏幕工作区高度上的比例
   }
 };
 
@@ -64,6 +67,7 @@ let mode = 'pill';
 let writeTimer = null;
 let animTimer = null;
 let dragState = null;
+let railDragging = false;
 let sessionBounds = null;   // 本次运行的展开态位置（关掉"记住位置"时只活在内存里）
 
 /* ---------------- 存储 ---------------- */
@@ -82,6 +86,10 @@ function readStore() {
     delete settings.nativeGlassOn;
     delete settings.nativeGlass;
     delete settings.glassCornersFix;
+    // 边缘条停靠状态兜底
+    settings.railSide = settings.railSide === 'left' ? 'left' : 'right';
+    settings.railRatio = Math.max(0, Math.min(1, Number(settings.railRatio)));
+    if (!isFinite(settings.railRatio)) settings.railRatio = 0.5;
     return {
       version: 1,
       tasks: Array.isArray(data.tasks) ? data.tasks : [],
@@ -201,12 +209,18 @@ function collapsedRect(which) {
       height: COLLAPSED.orb.height
     });
   }
-  // rail：贴当前屏右缘，垂直对齐展开态中心
+  // rail：贴当前屏左/右缘，垂直位置由 railRatio 决定（可在收起态拖动调整）
+  const side = store.settings.railSide === 'left' ? 'left' : 'right';
+  const ratio = Math.max(0, Math.min(1, Number(store.settings.railRatio)));
+  const r = COLLAPSED.rail;
+  const minY = wa.y + RAIL_MARGIN;
+  const maxY = wa.y + wa.height - r.height - RAIL_MARGIN;
+  const y = Math.round(Math.min(Math.max(wa.y + ratio * wa.height - r.height / 2, minY), maxY));
   return {
-    x: Math.round(wa.x + wa.width - COLLAPSED.rail.width),
-    y: Math.round(exp.y + EXPANDED.height / 2 - COLLAPSED.rail.height / 2),
-    width: COLLAPSED.rail.width,
-    height: COLLAPSED.rail.height
+    x: Math.round(side === 'left' ? wa.x : wa.x + wa.width - r.width),
+    y,
+    width: r.width,
+    height: r.height
   };
 }
 
@@ -248,6 +262,7 @@ function statePayload() {
   return {
     collapsed,
     mode,
+    railSide: (store && store.settings && store.settings.railSide) === 'left' ? 'left' : 'right',
     dataDir: APP_DIR,
     storeFile: STORE_FILE
   };
@@ -388,6 +403,10 @@ function createWindow() {
         };
         try {
           const run = (code) => win.webContents.executeJavaScript(code);
+          if (win.getBounds().width !== EXPANDED.w) {
+            await run("window.api.collapse({collapsed:false})");
+            await sleep(350);
+          }
           let b = win.getBounds();
           check('expanded-size', b.width === 320 && b.height === 452, JSON.stringify(b));
           await run("window.api.collapse({collapsed:true, mode:'orb'})");
@@ -398,6 +417,18 @@ function createWindow() {
           await sleep(350);
           b = win.getBounds();
           check('rail-size', b.width === 12 && b.height === 132, JSON.stringify(b));
+          const wa = screen.getPrimaryDisplay().workArea;
+          await run(`window.api.railDrag({x:${wa.x + 40}, y:${wa.y + 240}})`);
+          await run('window.api.railDragEnd()');
+          await sleep(200);
+          b = win.getBounds();
+          check('rail-left-edge', b.x === wa.x && b.width === 12, JSON.stringify(b));
+          check('rail-side-left', store.settings.railSide === 'left');
+          await run(`window.api.railDrag({x:${wa.x + wa.width - 40}, y:${wa.y + 240}})`);
+          await run('window.api.railDragEnd()');
+          await sleep(200);
+          b = win.getBounds();
+          check('rail-right-edge', b.x + b.width === wa.x + wa.width, JSON.stringify(b));
           await run("window.api.collapse({collapsed:false})");
           await sleep(350);
           b = win.getBounds();
@@ -811,17 +842,54 @@ ipcMain.handle('win:set-mode', (e, m) => {
 
 ipcMain.handle('win:peek', (e, on) => {
   if (!win || win.isDestroyed()) return false;
-  if (!collapsed || mode !== 'rail') return false;
+  if (!collapsed || mode !== 'rail' || railDragging) return false;
   const b = win.getBounds();
   const wa = displayFor(b).workArea;
-  const width = on ? RAIL_PEEK : COLLAPSED.rail.width;
+  const r = COLLAPSED.rail;
+  const width = on ? RAIL_PEEK : r.width;
+  const side = store.settings.railSide === 'left' ? 'left' : 'right';
   win.setBounds({
-    x: Math.round(wa.x + wa.width - width),
+    x: Math.round(side === 'left' ? wa.x : wa.x + wa.width - width),
     y: b.y,
     width,
-    height: COLLAPSED.rail.height
+    height: r.height
   }, false);
   return true;
+});
+
+/* 边缘条拖动：只允许停在屏幕左/右边缘，上下留 RAIL_MARGIN 安全距离 */
+function railDropPoint(p) {
+  const pt = { x: Math.round(p.x), y: Math.round(p.y) };
+  const wa = displayFor({ x: pt.x, y: pt.y, width: 1, height: 1 }).workArea;
+  const r = COLLAPSED.rail;
+  const side = pt.x < wa.x + wa.width / 2 ? 'left' : 'right';
+  const minY = wa.y + RAIL_MARGIN;
+  const maxY = wa.y + wa.height - r.height - RAIL_MARGIN;
+  const y = Math.min(Math.max(Math.round(pt.y - r.height / 2), minY), maxY);
+  const ratio = Math.max(0, Math.min(1, (y + r.height / 2 - wa.y) / wa.height));
+  return { side, ratio, x: side === 'left' ? wa.x : wa.x + wa.width - r.width, y, width: r.width, height: r.height };
+}
+
+let railSideSent = null;
+ipcMain.on('win:rail-drag', (e, p) => {
+  if (!win || win.isDestroyed() || !p) return;
+  if (!collapsed || mode !== 'rail') return;
+  railDragging = true;
+  const t = railDropPoint(p);
+  store.settings.railSide = t.side;
+  store.settings.railRatio = t.ratio;
+  win.setBounds({ x: t.x, y: t.y, width: t.width, height: t.height }, false);
+  if (railSideSent !== t.side) {
+    railSideSent = t.side;
+    win.webContents.send('win:rail-side', t.side);
+  }
+});
+
+ipcMain.on('win:rail-drag-end', () => {
+  railDragging = false;
+  if (!win || win.isDestroyed()) return;
+  scheduleWrite();
+  sendState();
 });
 
 ipcMain.on('win:drag-start', (e, p) => {
