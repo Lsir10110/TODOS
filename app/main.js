@@ -471,6 +471,8 @@ function createWindow() {
         try {
           await run("document.getElementById('btnOpenSettings').click(); true");
           await sleep(650);
+          const cursor = await run("(() => { const a = document.getElementById('btnExport'); const b = document.getElementById('btnImport'); return [getComputedStyle(a).cursor, getComputedStyle(b).cursor]; })()");
+          console.log('[uitest] data buttons cursor =', JSON.stringify(cursor));
           const rect = await run("(() => { const r = document.getElementById('closeSettings').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height }; })()");
           const hit = await run("(() => { const r = document.getElementById('closeSettings').getBoundingClientRect(); const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return el ? (el.id || el.className || el.tagName) : 'null'; })()");
           const before = await run("document.getElementById('settings').className");
@@ -480,7 +482,9 @@ function createWindow() {
           await sleep(700);
           const after = await run("document.getElementById('settings').className");
           console.log('[uitest] after=', after);
-          console.log(before.includes('open') && !after.includes('open') ? 'UITEST_PASS' : 'UITEST_FAIL');
+          const sheetClosed = before.includes('open') && !after.includes('open');
+          const cursorOk = cursor.length === 2 && cursor.every((c) => c === 'pointer');
+          console.log(sheetClosed && cursorOk ? 'UITEST_PASS' : 'UITEST_FAIL');
         } catch (err) {
           console.error('[uitest]', err);
         }

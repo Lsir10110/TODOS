@@ -416,12 +416,16 @@ kbd{
   padding:1px 5px;background:#fff;color:var(--ink-2);
 }
 
-/* 数据区（v1 占位） */
+/* 数据区：导入 / 导出 */
 .data-row{display:flex;gap:7px;margin-top:8px}
 .data-row button{
   flex:1;font:inherit;font-size:11px;padding:7px 0;border-radius:8px;
-  border:1px solid rgba(43,51,70,.10);background:rgba(255,255,255,.6);color:var(--ink-3);cursor:not-allowed;
+  border:1px solid rgba(43,51,70,.12);background:rgba(255,255,255,.72);color:var(--ink-2);
+  cursor:pointer;transition:background .16s ease,border-color .16s ease,color .16s ease,transform .16s ease;
 }
+.data-row button:hover{background:#fff;border-color:rgba(43,51,70,.20);color:var(--ink)}
+.data-row button:active{transform:scale(.985)}
+.data-row button:disabled{cursor:not-allowed;opacity:.5}
 .data-note{font-size:9.5px;color:var(--ink-3);line-height:1.6;margin-top:7px;word-break:break-all}
 .data-note code{background:rgba(43,51,70,.06);padding:1px 4px;border-radius:3px;font-size:9px}
 
