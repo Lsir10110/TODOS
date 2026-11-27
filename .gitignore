@@ -1,6 +1,7 @@
 # 依赖与构建产物
 app/node_modules/
 app/dist/
+app/dist*/
 
 # 第三方参考仓库（仅本地调研，不随项目分发）
 reference/
