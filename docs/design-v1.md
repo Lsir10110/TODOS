@@ -344,6 +344,13 @@ new BrowserWindow({
 > **结论（v0.1.1 修正）**：① 能跑通，但有一个 Windows 侧无法绕过的代价——**DWM 材质铺满整个矩形窗口，不跟随 CSS 圆角裁切**，四角会露出直角材质的暗角。试过 `win.setShape` 圆角区域（只能裁页面绘制，裁不到 DWM 材质）、`DwmSetWindowAttribute(DWMWCP_ROUND)`（只对窗口边框生效）、外部 Win32 重设 window region，均无效。
 >
 > 因此 **默认改为 ③ CSS 半透明白卡**（圆角干净），① 作为设置里的「原生玻璃」开关，默认关闭并注明四角代价；② 仍不实现。截图侧由 `body.shot` 渐变底兜底，避免 `capturePage` 的透明像素被当黑块。
+>
+> **2026-11-27 追加调研（决定后续路线用的证据）**：
+>
+> - 上游已有同题 issue：electron/electron **#43075**「Acrylic window removes border radius」——`transparent: true` + `setBackgroundMaterial('acrylic')` 丢系统圆角是 confirmed bug；评论里给出的两条路：① `transparent: false` 时圆角保留；② 坚持透明窗就在原生侧自己补圆角（BetterNCM `src/App.cpp` L372-373 的做法，HWND 用 `mainWindow.getNativeWindowHandle()["readInt32LE"]()`）。
+> - 本地实测（320×452、frameless）：不透明窗 + acrylic 时系统给约 **8px** 圆角；CSS radius = 8 四角干净（`shots/glass-corner-ok.png`），radius 12/22 会在系统弧与 CSS 弧之间露出一圈材质月牙（`shots/glass-corner-gap.png`，半径越大越明显）。
+> - 透明窗 + acrylic 时系统完全不圆角（bug 的表现），`setShape` 只能裁页面绘制、裁不到 DWM 材质；`DwmSetWindowAttribute(DWMWCP_ROUND)` 也只作用于窗口边框。
+> - 由此得出三条可行路线：**A. 双窗口**——展开态用不透明亚克力 + 8–10px 圆角（真模糊、四角干净），收起态药丸/圆钮继续走透明 CSS 圆面；**B. 假模糊**——单透明窗 + `desktopCapturer` 截屏 + canvas 裁剪模糊，保住 22px 任意圆角，但要处理截屏权限/性能/隐私；**C. 维持现状**——CSS 玻璃，零风险。选择留给产品决策，不默认改。
 
 ### 7.4 **拖拽的坑**
 
