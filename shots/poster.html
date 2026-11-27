@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>便签 TODO · 实现效果</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;
+    background:
+      radial-gradient(900px 520px at 12% -10%, #ffffff 0%, rgba(255,255,255,0) 60%),
+      radial-gradient(700px 500px at 96% 8%, #e6e0f5 0%, rgba(230,224,245,0) 55%),
+      radial-gradient(800px 600px at 70% 110%, #dfeaf6 0%, rgba(223,234,246,0) 60%),
+      linear-gradient(150deg,#eef2fa 0%,#e6ecf6 46%,#ece9f3 100%);
+    color:#2b3346;padding:34px 40px 26px;
+  }
+  header{display:flex;align-items:baseline;gap:14px;margin-bottom:4px}
+  h1{font-size:19px;font-weight:650;letter-spacing:.01em}
+  header em{font-style:normal;font-size:12px;color:#7b8497}
+  .sub{font-size:12px;color:#7b8497;margin-bottom:22px}
+  .wrap{display:flex;gap:44px;align-items:flex-start}
+  .main{display:flex;flex-direction:column;gap:9px}
+  .shot{
+    border-radius:24px;overflow:hidden;
+    box-shadow:0 26px 60px -28px rgba(52,70,110,.5),0 2px 8px rgba(52,70,110,.10);
+    background:#fff;
+  }
+  .shot img{display:block;width:100%;height:auto}
+  .main .shot{width:320px;height:452px;background:transparent}
+  .cap{font-size:11px;color:#8b94a6;letter-spacing:.02em}
+  .side{display:flex;flex-direction:column;gap:26px;padding-top:2px}
+  .item{display:flex;align-items:center;gap:18px}
+  .item .shot{flex:none;background:transparent}
+  .item .shot.pill{width:274px;height:52px}
+  .item .shot.orb{width:56px;height:56px}
+  .item .shot.rail{width:12px;height:132px}
+  .meta b{display:block;font-size:13px;font-weight:600;margin-bottom:3px}
+  .meta span{font-size:11.5px;color:#8b94a6}
+  .meta small{display:block;font-size:11px;color:#9aa2b1;margin-top:6px;line-height:1.5}
+  .note{margin-top:auto;font-size:11.5px;color:#7b8497;line-height:1.6}
+  .note code{font-family:Consolas,monospace;font-size:11px;background:rgba(255,255,255,.7);border:1px solid rgba(255,255,255,.9);border-radius:5px;padding:1px 5px}
+  .facts{
+    width:238px;margin-left:auto;padding:18px 18px 14px;flex:none;
+    background:rgba(255,255,255,.55);border:1px solid rgba(255,255,255,.85);
+    border-radius:18px;box-shadow:0 18px 42px -30px rgba(52,70,110,.55);
+    font-size:11.5px;color:#5b6579;line-height:1.55;
+  }
+  .facts b{display:block;font-size:12px;color:#2b3346;margin:0 0 8px}
+  .facts ul{list-style:none;margin:0 0 14px}
+  .facts li{position:relative;padding-left:14px;margin-bottom:5px}
+  .facts li::before{content:"";position:absolute;left:2px;top:6px;width:5px;height:5px;border-radius:50%;background:#9db0d8}
+</style>
+</head>
+<body>
+  <header>
+    <h1>便签 TODO · v0.1 实现效果</h1>
+    <em>Electron 实机截图 · 2× DPI</em>
+  </header>
+  <p class="sub">A 版玻璃 UI + 三种收起形态；以下均为应用窗口的真实渲染结果，不是设计稿。</p>
+
+  <div class="wrap">
+    <div class="main">
+      <div class="shot"><img src="shot-expanded.png" alt="展开态"></div>
+      <div class="cap">展开态 · 320 × 452</div>
+    </div>
+
+    <div class="side">
+      <div class="item">
+        <div class="shot pill"><img src="shot-pill.png" alt="药丸条"></div>
+        <div class="meta">
+          <b>药丸条（默认）</b>
+          <span>274 × 52 · 锚在展开态左上角</span>
+          <small>进度环 + 剩余件数 + 日期；单击展开，按住可拖动。</small>
+        </div>
+      </div>
+
+      <div class="item">
+        <div class="shot orb"><img src="shot-orb.png" alt="圆钮"></div>
+        <div class="meta">
+          <b>圆钮</b>
+          <span>56 × 56 · 锚在展开态右下角</span>
+          <small>空间最省；有重要事项时右上角亮一个粉点。</small>
+        </div>
+      </div>
+
+      <div class="item">
+        <div class="shot rail"><img src="shot-rail.png" alt="边缘条"></div>
+        <div class="meta">
+          <b>边缘条</b>
+          <span>12 × 132 · 贴屏幕右缘</span>
+          <small>悬停探头到 36px；12px 宽度靠 <code>type:'toolbar'</code> 绕开 Windows 窗口最小宽度限制。</small>
+        </div>
+      </div>
+
+      <p class="note">
+        截图时用的是演示数据（5 条待办 / 3 条已归档），
+        真实数据在 <code>%APPDATA%\StickyTodo\tasks.json</code>。
+      </p>
+    </div>
+
+    <div class="facts">
+      <b>这一版已经能跑</b>
+      <ul>
+        <li>三种收起形态与几何换算</li>
+        <li>勾选 → 塌缩 → 归档（可撤回）</li>
+        <li>托盘菜单 · 全局热键 Alt+Space</li>
+        <li>主题 4 套 · 玻璃浓度 · 置顶</li>
+        <li>原子写 + 每日备份（留 7 天）</li>
+        <li>位置记忆（含手拖收起态）</li>
+      </ul>
+      <b>下一步</b>
+      <ul>
+        <li>打包 exe，真机试原生亚克力</li>
+        <li>v1.1：清单导入 / 导出</li>
+      </ul>
+    </div>
+  </div>
+</body>
+</html>

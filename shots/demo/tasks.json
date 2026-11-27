@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "t1",
+      "text": "整理周会纪要，发给产品组",
+      "p": 1,
+      "at": 1764250000000
+    },
+    {
+      "id": "t2",
+      "text": "把悬浮窗的收起动画调到 420ms",
+      "p": 0,
+      "at": 1764251000000
+    },
+    {
+      "id": "t3",
+      "text": "看 desk-todo 的托盘实现",
+      "p": 0,
+      "at": 1764252000000
+    },
+    {
+      "id": "t4",
+      "text": "给 README 补一张形态对照图",
+      "p": 0,
+      "at": 1764253000000
+    },
+    {
+      "id": "t5",
+      "text": "确认 Alt+Space 会不会被占用",
+      "p": 0,
+      "at": 1764254000000
+    }
+  ],
+  "archived": [
+    {
+      "id": "a1",
+      "text": "回复设计评审的邮件",
+      "p": 0,
+      "doneAt": 1764240000000
+    },
+    {
+      "id": "a2",
+      "text": "把原型 A 的间距统一成 8 的倍数",
+      "p": 0,
+      "doneAt": 1764230000000
+    },
+    {
+      "id": "a3",
+      "text": "装好 Node 24 和 electron",
+      "p": 0,
+      "doneAt": 1764220000000
+    }
+  ],
+  "settings": {
+    "mode": "rail",
+    "theme": "mist",
+    "glass": 88,
+    "alwaysOnTop": true,
+    "showInTaskbar": false,
+    "rememberPosition": true,
+    "bounds": {
+      "x": 1088,
+      "y": 72
+    },
+    "collapsed": true,
+    "nativeGlass": false
+  }
+}

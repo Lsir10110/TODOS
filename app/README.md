@@ -1,0 +1,121 @@
+# 便签 TODO · StickyTodo v0.1
+
+桌面小窗待办：平时收成一小条贴在桌面角落，点一下展开；勾选完成即归档，不再留在列表里。
+A 版玻璃 UI + **药丸条 / 圆钮 / 边缘条** 三种收起形态，可在设置或托盘里切换。
+
+实测效果（Electron 真实窗口截图，非设计稿）：[`../shots/preview.png`](../shots/preview.png)
+
+## 跑起来
+
+```powershell
+cd app
+npm.cmd install      # 首次（PowerShell 下 npm.ps1 可能被执行策略拦截，用 npm.cmd）
+npm.cmd start
+```
+
+打包免安装 exe：
+
+```powershell
+npm.cmd run dist     # 产物：app/dist/sticky-todo.exe
+```
+
+## 实机截图
+
+都是应用窗口的真实渲染（`STICKY_SHOT` 用 Electron `capturePage` 截的，2× DPI）：
+
+- [四形态对比](../shots/preview.png)
+- [展开态](../shots/shot-expanded.png) · [设置面板](../shots/shot-settings.png)
+- [药丸条](../shots/shot-pill.png) · [圆钮](../shots/shot-orb.png) · [边缘条](../shots/shot-rail.png)
+
+## 交互一览
+
+| 位置 | 操作 | 结果 |
+| --- | --- | --- |
+| 展开态头部 | 拖动 | 移动窗口（原生拖动） |
+| 展开态头部 | 点 ⌄ | 收起成当前形态 |
+| 输入框 | 回车 | 添加；结尾写 `!!` 标为重要 |
+| 任务行 | 点圆圈 | 打勾 → 行塌缩 → 归档（约 600ms，无弹窗） |
+| 任务行 | 悬停点 × | 删除 |
+| 药丸条 / 圆钮 | 拖动 | 移动；松手位置换算回展开位置 |
+| 药丸条 / 圆钮 | 单击 | 展开 |
+| 边缘条 | 悬停 | 12px → 36px 探头，显示"待办 N" |
+| 边缘条 | 单击 | 展开 |
+| 全局 | `Alt+Space` | 显示 / 隐藏（被占用时自动退到 `Ctrl+Alt+Space`） |
+| 展开态 | `n` | 聚焦输入框 |
+| 展开态 | `Esc` | 收起 |
+| 托盘 | 右键 | 显隐 / 三种形态 / 设置 / 打开数据目录 / 退出 |
+
+## 数据
+
+- 位置：`%APPDATA%\StickyTodo\tasks.json`
+- 原子写：先写 `.tmp` 再 rename；每日首次写入前备份 `backup-YYYY-MM-DD.json`，保留 7 天
+- 文件损坏时会另存 `.corrupt-<时间戳>` 再从空数据启动，不覆盖现场
+- 第一版只做本地持久化；导入 / 导出按设计预留（设置页里是灰色占位按钮），v1.1 接 UI
+
+数据形状：
+
+```json
+{
+  "version": 1,
+  "tasks":    [{ "id": "…", "text": "整理会议纪要", "p": 1, "tag": "今天", "at": 1732700000000 }],
+  "archived": [{ "id": "…", "text": "回复邮件",     "p": 0, "doneAt": 1732690000000 }],
+  "settings": { "mode": "pill", "theme": "mist", "glass": 88, "alwaysOnTop": true,
+                "showInTaskbar": false, "rememberPosition": true,
+                "bounds": { "x": 1580, "y": 72 }, "collapsed": false }
+}
+```
+
+## 三种收起形态
+
+| 形态 | 尺寸 | 锚点 | 信息量 |
+| --- | --- | --- | --- |
+| 药丸条（默认） | 274×52 | 展开态左上角 | 进度环 + 剩余数 + 日期 |
+| 圆钮 | 56×56 | 展开态右下角 | 环 + 大数字 |
+| 边缘条 | 12×132（悬停 36） | 屏幕右缘、垂直对齐展开中心 | 竖条 + 悬停显示待办数 |
+
+位置只保存一份"展开态矩形"，收起/悬停的矩形都由它推导；反过来拖收起态时再换算回去，
+所以换形态、收起、重启都不会漂。
+
+## 目录
+
+```
+app/
+├─ main.js       窗口 / 三形态几何 / 手拖 / 存储 / 托盘 / 热键 / IPC
+├─ preload.js    contextBridge → window.api
+├─ renderer/     index.html + style.css + app.js
+├─ assets/       icon.png（托盘图标）
+└─ package.json
+```
+
+## 已实现 / 未实现
+
+已实现：透明置顶窗口、托盘、全局热键、单实例、三形态切换与几何推导、手拖收起态、
+勾选归档动画、归档撤回、主题色 4 套、浓度滑杆、置顶/任务栏/位置记忆开关、每日备份。
+
+未实现（按约定留给 v1.1）：导入 / 导出、开机自启、原生亚克力 helper、多语言。
+
+## 已知限制
+
+- **玻璃的真相**：CSS `backdrop-filter` 模糊不了窗口后面的桌面。透明窗口下当前走的是"实色贴片"
+  兜底（浓度 55%–93%），远看是玻璃、近看是纸片；`STICKY_ACRYLIC=1` 可试 Win11 原生亚克力，
+  成功时渲染层会自动切到低 alpha 配方。
+- 窗口用了 `type:'toolbar'`：这是为了绕开 Windows 对普通窗口约 30px 的最小宽度限制，
+  让 12px 边缘条能真的做到 12px；代价是窗口不出现在 Alt+Tab 里（浮窗场景正好）。
+- 全局热键被占用时只做了 `Ctrl+Alt+Space` 兜底，没做用户自定义录制。
+
+## 开发辅助开关
+
+| 变量 | 作用 |
+| --- | --- |
+| `STICKY_SMOKE=1` | 启动 2.5s 后自动退出，回归启动链路 |
+| `STICKY_SELFTEST=1` | 走渲染层真实 IPC，自检三形态几何 + 保存落盘 |
+| `STICKY_SHOT=目录` | 截展开态和三种收起态 PNG 后退出 |
+| `STICKY_DATA_DIR=目录` | 数据目录改道，避免污染真实数据 |
+| `STICKY_ANIMATE=1` | 窗口尺寸用 180ms 补间（默认瞬时） |
+| `STICKY_ACRYLIC=1` | 尝试 Win11 原生亚克力 |
+
+## 参考与许可
+
+- 窗口骨架、存储与托盘的实现思路来自 [juipper/desk-todo](https://github.com/juipper/desk-todo)（MIT）。
+- `assets/icon.png` 暂用该仓库的占位图标（MIT），正式发布前替换为自己的图标。
+- 亚克力方案参考 [Onederz/trans-todo](https://github.com/Onederz/trans-todo)（MIT），v1 未接入。

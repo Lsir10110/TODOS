@@ -1,0 +1,762 @@
+'use strict';
+
+/*
+ * 便签 TODO · 主进程
+ * ------------------------------------------------------------
+ * 承担四件事：
+ *   1. 窗口（透明无边框、置顶、三种收起形态的几何与 setBounds）
+ *   2. 手动拖拽（收起态要"点哪都能拖"，drag-region 会吞掉 click，所以自己实现）
+ *   3. 数据（%APPDATA%\StickyTodo\tasks.json，原子写 + 每日备份）
+ *   4. 托盘 / 全局热键 / 单实例
+ *
+ * 结构参考了 MIT 协议的 desk-todo（https://github.com/juipper/desk-todo），
+ * 在其窗口/存储/托盘骨架上增加了三形态几何与拖拽/peek 能力。
+ */
+
+const {
+  app, BrowserWindow, ipcMain, Tray, Menu, globalShortcut,
+  nativeImage, screen, shell
+} = require('electron');
+const fs = require('fs');
+const path = require('path');
+
+/* ---------------- 数据目录 ---------------- */
+const APP_DIR = process.env.STICKY_DATA_DIR || path.join(app.getPath('appData'), 'StickyTodo');
+const PROFILE_DIR = path.join(APP_DIR, 'profile'); // Chromium 缓存，和 tasks.json 分开
+try {
+  if (!fs.existsSync(PROFILE_DIR)) fs.mkdirSync(PROFILE_DIR, { recursive: true });
+} catch (e) { /* 不可建时退回默认 userData */ }
+app.setPath('userData', PROFILE_DIR);
+const STORE_FILE = path.join(APP_DIR, 'tasks.json');
+
+/* ---------------- 尺寸常量 ---------------- */
+const EXPANDED = { width: 320, height: 452 };
+const COLLAPSED = {
+  pill: { width: 274, height: 52 },   // 药丸条（默认）
+  orb:  { width: 56,  height: 56 },   // 圆钮
+  rail: { width: 12,  height: 132 }   // 边缘条
+};
+const RAIL_PEEK = 36;                 // 悬停"探头"宽度
+const MODES = ['pill', 'orb', 'rail'];
+
+const DEFAULTS = {
+  version: 1,
+  tasks: [],
+  archived: [],
+  settings: {
+    mode: 'pill',
+    theme: 'mist',
+    glass: 88,                // 真实环境默认 88%，接上原生玻璃后可降回 60%
+    alwaysOnTop: true,
+    showInTaskbar: false,
+    rememberPosition: true,
+    bounds: null,             // 展开态矩形 {x,y}
+    collapsed: false,
+    nativeGlass: false
+  }
+};
+
+let store = null;
+let win = null;
+let tray = null;
+let isQuitting = false;
+let collapsed = false;
+let mode = 'pill';
+let writeTimer = null;
+let animTimer = null;
+let dragState = null;
+let sessionBounds = null;   // 本次运行的展开态位置（关掉"记住位置"时只活在内存里）
+
+/* ---------------- 存储 ---------------- */
+function ensureDir() {
+  try {
+    if (!fs.existsSync(APP_DIR)) fs.mkdirSync(APP_DIR, { recursive: true });
+  } catch (e) { /* ignore */ }
+}
+
+function readStore() {
+  try {
+    const raw = fs.readFileSync(STORE_FILE, 'utf8');
+    const data = JSON.parse(raw);
+    return {
+      version: 1,
+      tasks: Array.isArray(data.tasks) ? data.tasks : [],
+      archived: Array.isArray(data.archived) ? data.archived : [],
+      settings: { ...DEFAULTS.settings, ...(data.settings || {}) }
+    };
+  } catch (e) {
+    // 文件损坏时保留现场，避免覆盖用户数据
+    try {
+      if (fs.existsSync(STORE_FILE)) {
+        fs.copyFileSync(STORE_FILE, STORE_FILE + '.corrupt-' + Date.now());
+      }
+    } catch (_) { /* ignore */ }
+    return {
+      version: 1,
+      tasks: [],
+      archived: [],
+      settings: { ...DEFAULTS.settings }
+    };
+  }
+}
+
+function dailyBackup() {
+  try {
+    ensureDir();
+    if (!fs.existsSync(STORE_FILE)) return;
+    const d = new Date();
+    const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const target = path.join(APP_DIR, `backup-${stamp}.json`);
+    if (!fs.existsSync(target)) fs.copyFileSync(STORE_FILE, target);
+
+    // 只保留 7 天
+    const files = fs.readdirSync(APP_DIR).filter(f => /^backup-\d{4}-\d{2}-\d{2}\.json$/.test(f));
+    const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
+    files.forEach(f => {
+      const m = f.match(/backup-(\d{4})-(\d{2})-(\d{2})\.json/);
+      if (!m) return;
+      const ts = new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00`).getTime();
+      if (ts < cutoff) {
+        try { fs.unlinkSync(path.join(APP_DIR, f)); } catch (_) { /* ignore */ }
+      }
+    });
+  } catch (e) {
+    console.error('[store] backup failed:', e && e.message);
+  }
+}
+
+function writeStoreNow() {
+  if (!store) return false;
+  try {
+    ensureDir();
+    dailyBackup();
+    const tmp = STORE_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(store, null, 2), 'utf8');
+    fs.renameSync(tmp, STORE_FILE);
+    return true;
+  } catch (e) {
+    console.error('[store] write failed:', e && e.message);
+    return false;
+  }
+}
+
+function scheduleWrite() {
+  clearTimeout(writeTimer);
+  writeTimer = setTimeout(() => { writeTimer = null; writeStoreNow(); }, 300);
+}
+
+function flushWrite() {
+  if (writeTimer) {
+    clearTimeout(writeTimer);
+    writeTimer = null;
+  }
+  writeStoreNow();
+}
+
+/* ---------------- 几何 ---------------- */
+function displayFor(bounds) {
+  const b = bounds || { x: 0, y: 0, width: EXPANDED.width, height: EXPANDED.height };
+  try {
+    return screen.getDisplayMatching(b);
+  } catch (e) {
+    return screen.getPrimaryDisplay();
+  }
+}
+
+function clampToWorkArea(b) {
+  const wa = displayFor(b).workArea;
+  const width = Math.min(b.width, wa.width);
+  const height = Math.min(b.height, wa.height);
+  const x = Math.min(Math.max(b.x, wa.x), wa.x + wa.width - width);
+  const y = Math.min(Math.max(b.y, wa.y), wa.y + wa.height - height);
+  return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
+}
+
+/** 展开态矩形（只存 x/y，宽高固定） */
+function expandedRect() {
+  const saved = sessionBounds || (store && store.settings && store.settings.bounds);
+  const wa = screen.getPrimaryDisplay().workArea;
+  const base = (saved && typeof saved.x === 'number' && typeof saved.y === 'number')
+    ? saved
+    : { x: wa.x + wa.width - EXPANDED.width - 32, y: wa.y + 72 };
+  return clampToWorkArea({ x: base.x, y: base.y, width: EXPANDED.width, height: EXPANDED.height });
+}
+
+/** 由展开态推导当前收起形态的矩形 */
+function collapsedRect(which) {
+  const exp = expandedRect();
+  const wa = displayFor(exp).workArea;
+  if (which === 'pill') {
+    return clampToWorkArea({ x: exp.x, y: exp.y, width: COLLAPSED.pill.width, height: COLLAPSED.pill.height });
+  }
+  if (which === 'orb') {
+    return clampToWorkArea({
+      x: exp.x + EXPANDED.width - COLLAPSED.orb.width,
+      y: exp.y + EXPANDED.height - COLLAPSED.orb.height,
+      width: COLLAPSED.orb.width,
+      height: COLLAPSED.orb.height
+    });
+  }
+  // rail：贴当前屏右缘，垂直对齐展开态中心
+  return {
+    x: Math.round(wa.x + wa.width - COLLAPSED.rail.width),
+    y: Math.round(exp.y + EXPANDED.height / 2 - COLLAPSED.rail.height / 2),
+    width: COLLAPSED.rail.width,
+    height: COLLAPSED.rail.height
+  };
+}
+
+function applyBounds(target) {
+  if (!win || win.isDestroyed()) return;
+  const t = {
+    x: Math.round(target.x),
+    y: Math.round(target.y),
+    width: Math.round(target.width),
+    height: Math.round(target.height)
+  };
+
+  // 窗口级补间默认关闭：透明窗口在部分显卡上逐帧 setBounds 会闪。
+  // 需要时用 STICKY_ANIMATE=1 打开（180ms easeOutCubic）。
+  if (!process.env.STICKY_ANIMATE) {
+    win.setBounds(t, false);
+    return;
+  }
+  clearInterval(animTimer);
+  const from = win.getBounds();
+  const t0 = Date.now();
+  const dur = 180;
+  animTimer = setInterval(() => {
+    if (!win || win.isDestroyed()) { clearInterval(animTimer); return; }
+    const k = Math.min(1, (Date.now() - t0) / dur);
+    const e = 1 - Math.pow(1 - k, 3);
+    win.setBounds({
+      x: Math.round(from.x + (t.x - from.x) * e),
+      y: Math.round(from.y + (t.y - from.y) * e),
+      width: Math.round(from.width + (t.width - from.width) * e),
+      height: Math.round(from.height + (t.height - from.height) * e)
+    }, false);
+    if (k >= 1) { clearInterval(animTimer); win.setBounds(t, false); }
+  }, 16);
+}
+
+/* ---------------- 状态同步 ---------------- */
+function statePayload() {
+  return {
+    collapsed,
+    mode,
+    nativeGlass: !!(store && store.settings && store.settings.nativeGlass),
+    dataDir: APP_DIR,
+    storeFile: STORE_FILE
+  };
+}
+
+function sendState() {
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('win:state', statePayload());
+  }
+}
+
+/* ---------------- 窗口 ---------------- */
+function createWindow() {
+  // 截图模式总是从展开态开始，避免上一轮残留的收起状态
+  collapsed = process.env.STICKY_SHOT ? false : !!(store.settings && store.settings.collapsed);
+  mode = process.env.STICKY_SHOT
+    ? 'pill'
+    : (MODES.includes(store.settings && store.settings.mode) ? store.settings.mode : 'pill');
+
+  const bounds = collapsed ? collapsedRect(mode) : expandedRect();
+
+  win = new BrowserWindow({
+    ...bounds,
+    // toolbar 映射到 Win32 的 WS_EX_TOOLWINDOW：不进任务栏/Alt+Tab，
+    // 并且能突破 Windows 对普通窗口 ~30px 的最小宽度限制（边缘条 12px 依赖这一点）
+    type: 'toolbar',
+    frame: false,
+    transparent: true,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    skipTaskbar: !store.settings.showInTaskbar,
+    alwaysOnTop: !!store.settings.alwaysOnTop,
+    backgroundColor: '#00000000',
+    show: false,
+    hasShadow: false,
+    title: '便签 TODO',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false
+    }
+  });
+
+  if (store.settings.alwaysOnTop) {
+    try { win.setAlwaysOnTop(true, 'floating'); } catch (e) { /* ignore */ }
+  }
+
+  // 原生玻璃实验开关：STICKY_ACRYLIC=1 时尝试 Win11 亚克力（未验证兼容性，失败自动忽略）
+  if (process.env.STICKY_ACRYLIC === '1' && process.platform === 'win32') {
+    try {
+      win.setBackgroundMaterial('acrylic');
+      store.settings.nativeGlass = true;
+    } catch (e) {
+      console.warn('[glass] acrylic unavailable:', e && e.message);
+      store.settings.nativeGlass = false;
+    }
+  }
+
+  // 渲染层写错的报错要能看到
+  win.webContents.on('console-message', (...args) => {
+    try {
+      if (args[0] && typeof args[0] === 'object' && typeof args[0].level !== 'undefined') {
+        const d = args[0];
+        if (d.level === 'error' || d.level === 'warning') {
+          console.error('[renderer:' + d.level + ']', d.message, (d.sourceId || '') + ':' + d.lineNumber);
+        }
+      } else if (typeof args[1] === 'number') {
+        const level = args[1];
+        const message = args[2];
+        if (level >= 2) console.error('[renderer]', message, (args[4] || '') + ':' + args[3]);
+      }
+    } catch (_) { /* ignore */ }
+  });
+
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+
+  win.once('ready-to-show', () => {
+    win.show();
+    sendState();
+  });
+
+  if (process.env.STICKY_SMOKE === '1') {
+    win.webContents.once('did-finish-load', () => {
+      setTimeout(() => {
+        console.log('SMOKE_OK');
+        flushWrite();
+        isQuitting = true;
+        app.quit();
+      }, 2500);
+    });
+  }
+
+  // 开发辅助：STICKY_SHOT=输出目录 → 依次截展开态与三种收起态，然后退出
+  if (process.env.STICKY_SHOT) {
+    const outDir = process.env.STICKY_SHOT;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const shot = async (name) => {
+      console.log('[shot]', name, JSON.stringify(win.getBounds()));
+      const img = await win.webContents.capturePage();
+      fs.writeFileSync(path.join(outDir, name + '.png'), img.toPNG());
+    };
+    win.webContents.once('did-finish-load', () => {
+      setTimeout(async () => {
+        try {
+          fs.mkdirSync(outDir, { recursive: true });
+          await shot('shot-expanded');
+          await win.webContents.executeJavaScript("document.getElementById('btnOpenSettings').click(); true");
+          await sleep(650);
+          await shot('shot-settings');
+          await win.webContents.executeJavaScript("document.getElementById('closeSettings').click(); true");
+          await sleep(500);
+          setCollapsed(true, 'pill');
+          await sleep(800);
+          await shot('shot-pill');
+          setMode('orb');
+          await sleep(800);
+          await shot('shot-orb');
+          setMode('rail');
+          await sleep(800);
+          await shot('shot-rail');
+          console.log('SHOT_OK');
+        } catch (err) {
+          console.error('[shot]', err);
+        }
+        flushWrite();
+        isQuitting = true;
+        app.quit();
+      }, 1500);
+    });
+  }
+
+  // 开发辅助：STICKY_SELFTEST=1 → 通过渲染层真实 IPC 走一遍收起/展开/换形态/保存
+  if (process.env.STICKY_SELFTEST === '1') {
+    win.webContents.once('did-finish-load', () => {
+      setTimeout(async () => {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const results = [];
+        const check = (name, ok, extra) => {
+          results.push((ok ? 'PASS ' : 'FAIL ') + name + (extra ? ' ' + extra : ''));
+        };
+        try {
+          const run = (code) => win.webContents.executeJavaScript(code);
+          let b = win.getBounds();
+          check('expanded-size', b.width === 320 && b.height === 452, JSON.stringify(b));
+          await run("window.api.collapse({collapsed:true, mode:'orb'})");
+          await sleep(350);
+          b = win.getBounds();
+          check('orb-size', b.width === 56 && b.height === 56, JSON.stringify(b));
+          await run("window.api.setMode('rail')");
+          await sleep(350);
+          b = win.getBounds();
+          check('rail-size', b.width === 12 && b.height === 132, JSON.stringify(b));
+          await run("window.api.collapse({collapsed:false})");
+          await sleep(350);
+          b = win.getBounds();
+          check('expand-back', b.width === 320 && b.height === 452, JSON.stringify(b));
+          await run("window.api.save({tasks:[{id:'x1',text:'自检任务',p:1}],archived:[{id:'a9',text:'旧事',p:0,doneAt:1}],settings:{mode:'pill',theme:'mint',glass:70}})");
+          await sleep(700);
+          const st = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'tasks.json'), 'utf8'));
+          check('save-tasks', st.tasks.length === 1 && st.tasks[0].text === '自检任务');
+          check('save-archived', st.archived.length === 1);
+          check('save-settings', st.settings.theme === 'mint' && st.settings.glass === 70);
+        } catch (err) {
+          check('exception', false, err && err.message);
+        }
+        console.log(results.join('\n'));
+        console.log(results.every((r) => r.startsWith('PASS')) ? 'SELFTEST_OK' : 'SELFTEST_FAIL');
+        flushWrite();
+        isQuitting = true;
+        app.quit();
+      }, 1500);
+    });
+  }
+
+  // 临时排查钩子：STICKY_OPEN_SETTINGS=1 → 启动后自动打开设置页
+  if (process.env.STICKY_OPEN_SETTINGS === '1') {
+    win.webContents.once('did-finish-load', () => {
+      setTimeout(() => {
+        if (win && !win.isDestroyed()) win.webContents.send('app:open-settings');
+      }, 1200);
+    });
+  }
+
+  // 开发辅助：STICKY_UITEST=1 → 用真实鼠标事件点设置页「返回」，验证命中与关闭
+  if (process.env.STICKY_UITEST === '1') {
+    win.webContents.once('did-finish-load', () => {
+      setTimeout(async () => {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const run = (code) => win.webContents.executeJavaScript(code);
+        try {
+          await run("document.getElementById('btnOpenSettings').click(); true");
+          await sleep(650);
+          const rect = await run("(() => { const r = document.getElementById('closeSettings').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height }; })()");
+          const hit = await run("(() => { const r = document.getElementById('closeSettings').getBoundingClientRect(); const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return el ? (el.id || el.className || el.tagName) : 'null'; })()");
+          const before = await run("document.getElementById('settings').className");
+          console.log('[uitest] rect', JSON.stringify(rect), 'hit=', hit, 'before=', before);
+          win.webContents.sendInputEvent({ type: 'mouseDown', x: Math.round(rect.x), y: Math.round(rect.y), button: 'left', clickCount: 1 });
+          win.webContents.sendInputEvent({ type: 'mouseUp', x: Math.round(rect.x), y: Math.round(rect.y), button: 'left', clickCount: 1 });
+          await sleep(700);
+          const after = await run("document.getElementById('settings').className");
+          console.log('[uitest] after=', after);
+          console.log(before.includes('open') && !after.includes('open') ? 'UITEST_PASS' : 'UITEST_FAIL');
+        } catch (err) {
+          console.error('[uitest]', err);
+        }
+        isQuitting = true;
+        app.quit();
+      }, 1500);
+    });
+  }
+
+  // 用户拖动（原生）后记录位置
+  win.on('moved', () => {
+    if (!win || win.isDestroyed()) return;
+    if (collapsed) return; // 收起态由手动拖拽走 IPC，这里不处理
+    const b = win.getBounds();
+    sessionBounds = { x: b.x, y: b.y };
+    if (store.settings.rememberPosition !== false) {
+      store.settings.bounds = { x: b.x, y: b.y };
+      scheduleWrite();
+    }
+  });
+
+  win.on('close', (e) => {
+    if (!isQuitting) {
+      e.preventDefault();
+      win.hide();
+    }
+  });
+}
+
+/* ---------------- 收起 / 展开 / 换形态 ---------------- */
+function setCollapsed(next, nextMode) {
+  if (!win || win.isDestroyed()) return;
+  const m = MODES.includes(nextMode) ? nextMode : mode;
+
+  if (next) {
+    if (!collapsed) {
+      // 从展开态收起：先记住当前位置
+      const b = win.getBounds();
+      sessionBounds = { x: b.x, y: b.y };
+      if (store.settings.rememberPosition !== false) {
+        store.settings.bounds = sessionBounds;
+      }
+    }
+    collapsed = true;
+    mode = m;
+    applyBounds(collapsedRect(mode));
+  } else {
+    collapsed = false;
+    mode = m;
+    applyBounds(expandedRect());
+  }
+
+  store.settings.collapsed = collapsed;
+  store.settings.mode = mode;
+  scheduleWrite();
+  sendState();
+}
+
+function setMode(nextMode) {
+  if (!MODES.includes(nextMode)) return;
+  mode = nextMode;
+  store.settings.mode = mode;
+  if (collapsed && win && !win.isDestroyed()) {
+    applyBounds(collapsedRect(mode));
+  }
+  scheduleWrite();
+  sendState();
+}
+
+/* ---------------- 拖拽（收起态用） ---------------- */
+function clampPosition(x, y, w, h) {
+  const wa = displayFor({ x, y, width: w, height: h }).workArea;
+  return {
+    x: Math.round(Math.min(Math.max(x, wa.x), wa.x + wa.width - w)),
+    y: Math.round(Math.min(Math.max(y, wa.y), wa.y + wa.height - h))
+  };
+}
+
+function commitDragPosition() {
+  if (!win || win.isDestroyed()) return;
+  const b = win.getBounds();
+  let next = null;
+
+  if (!collapsed || mode === 'pill') {
+    next = { x: b.x, y: b.y };
+  } else if (mode === 'orb') {
+    // 圆钮贴在展开态右下角，反推
+    next = {
+      x: b.x - (EXPANDED.width - COLLAPSED.orb.width),
+      y: b.y - (EXPANDED.height - COLLAPSED.orb.height)
+    };
+  }
+  // rail 不参与拖拽
+
+  if (next) {
+    const fixed = clampToWorkArea({
+      x: next.x,
+      y: next.y,
+      width: EXPANDED.width,
+      height: EXPANDED.height
+    });
+    sessionBounds = { x: fixed.x, y: fixed.y };
+    if (store.settings.rememberPosition !== false) {
+      store.settings.bounds = sessionBounds;
+    }
+  }
+  scheduleWrite();
+}
+
+/* ---------------- 托盘 ---------------- */
+function trayIcon() {
+  const iconPath = path.join(__dirname, 'assets', 'icon.png');
+  let icon = nativeImage.createFromPath(iconPath);
+  if (icon.isEmpty()) {
+    // 占位：没有图标文件时用 16x16 空图，避免直接崩溃
+    icon = nativeImage.createEmpty();
+  }
+  return icon;
+}
+
+function buildTrayMenu() {
+  return Menu.buildFromTemplate([
+    {
+      label: '显示 / 隐藏',
+      click: () => toggleWindow()
+    },
+    { type: 'separator' },
+    {
+      label: '收起形态',
+      submenu: [
+        { label: '药丸条', type: 'radio', checked: mode === 'pill', click: () => { setMode('pill'); if (!collapsed) setCollapsed(true, 'pill'); } },
+        { label: '圆钮',   type: 'radio', checked: mode === 'orb',  click: () => { setMode('orb');  if (!collapsed) setCollapsed(true, 'orb'); } },
+        { label: '边缘条', type: 'radio', checked: mode === 'rail', click: () => { setMode('rail'); if (!collapsed) setCollapsed(true, 'rail'); } }
+      ]
+    },
+    {
+      label: '设置…',
+      click: () => {
+        if (!win) return;
+        win.show();
+        win.webContents.send('app:open-settings');
+      }
+    },
+    { label: '打开数据目录', click: () => { ensureDir(); shell.openPath(APP_DIR); } },
+    { type: 'separator' },
+    { label: '退出', click: () => { isQuitting = true; app.quit(); } }
+  ]);
+}
+
+function createTray() {
+  try {
+    tray = new Tray(trayIcon());
+    tray.setToolTip('便签 TODO');
+    tray.setContextMenu(buildTrayMenu());
+    tray.on('click', () => toggleWindow());
+  } catch (e) {
+    console.error('[tray] create failed:', e && e.message);
+  }
+}
+
+function refreshTrayMenu() {
+  if (tray) tray.setContextMenu(buildTrayMenu());
+}
+
+/* ---------------- 显隐 ---------------- */
+function toggleWindow() {
+  if (!win || win.isDestroyed()) return;
+  if (win.isVisible() && !win.isMinimized()) {
+    win.hide();
+  } else {
+    win.show();
+    win.focus();
+  }
+}
+
+/* ---------------- IPC ---------------- */
+ipcMain.handle('store:load', () => ({
+  ...store,
+  settings: { ...store.settings },
+  view: statePayload()
+}));
+
+ipcMain.handle('store:save', (e, payload) => {
+  if (!payload) return { ok: false };
+  if (Array.isArray(payload.tasks)) store.tasks = payload.tasks;
+  if (Array.isArray(payload.archived)) store.archived = payload.archived;
+  if (payload.settings) {
+    const s = payload.settings;
+    if (MODES.includes(s.mode)) mode = s.mode;
+    if (typeof s.theme === 'string') store.settings.theme = s.theme;
+    if (typeof s.glass === 'number') store.settings.glass = Math.max(0, Math.min(100, s.glass));
+    if (typeof s.alwaysOnTop === 'boolean' && s.alwaysOnTop !== store.settings.alwaysOnTop) {
+      store.settings.alwaysOnTop = s.alwaysOnTop;
+      if (win) win.setAlwaysOnTop(s.alwaysOnTop, s.alwaysOnTop ? 'floating' : 'normal');
+    }
+    if (typeof s.showInTaskbar === 'boolean' && s.showInTaskbar !== store.settings.showInTaskbar) {
+      store.settings.showInTaskbar = s.showInTaskbar;
+      if (win) win.setSkipTaskbar(!s.showInTaskbar);
+    }
+    if (typeof s.rememberPosition === 'boolean') store.settings.rememberPosition = s.rememberPosition;
+  }
+  store.settings.mode = mode;
+  store.settings.collapsed = collapsed;
+  scheduleWrite();
+  return { ok: true };
+});
+
+ipcMain.handle('win:get-state', () => statePayload());
+
+ipcMain.handle('win:collapse', (e, payload) => {
+  const next = !!(payload && payload.collapsed);
+  const m = payload && payload.mode;
+  setCollapsed(next, m);
+  refreshTrayMenu();
+  return statePayload();
+});
+
+ipcMain.handle('win:set-mode', (e, m) => {
+  setMode(m);
+  refreshTrayMenu();
+  return statePayload();
+});
+
+ipcMain.handle('win:peek', (e, on) => {
+  if (!win || win.isDestroyed()) return false;
+  if (!collapsed || mode !== 'rail') return false;
+  const b = win.getBounds();
+  const wa = displayFor(b).workArea;
+  const width = on ? RAIL_PEEK : COLLAPSED.rail.width;
+  win.setBounds({
+    x: Math.round(wa.x + wa.width - width),
+    y: b.y,
+    width,
+    height: COLLAPSED.rail.height
+  }, false);
+  return true;
+});
+
+ipcMain.on('win:drag-start', (e, p) => {
+  if (!win || win.isDestroyed() || !p) return;
+  dragState = {
+    cursor: { x: p.x, y: p.y },
+    origin: win.getPosition(),
+    size: win.getSize()
+  };
+});
+
+ipcMain.on('win:drag-move', (e, p) => {
+  if (!dragState || !win || win.isDestroyed() || !p) return;
+  const dx = p.x - dragState.cursor.x;
+  const dy = p.y - dragState.cursor.y;
+  const pos = clampPosition(
+    dragState.origin[0] + dx,
+    dragState.origin[1] + dy,
+    dragState.size[0],
+    dragState.size[1]
+  );
+  win.setPosition(pos.x, pos.y, false);
+});
+
+ipcMain.on('win:drag-end', () => {
+  if (!dragState) return;
+  dragState = null;
+  commitDragPosition();
+});
+
+ipcMain.on('win:hide', () => { if (win) win.hide(); });
+ipcMain.on('app:quit', () => { isQuitting = true; app.quit(); });
+ipcMain.handle('app:reveal-data', () => { ensureDir(); shell.openPath(APP_DIR); return true; });
+
+/* ---------------- 生命周期 ---------------- */
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (win) { win.show(); win.focus(); }
+  });
+
+  app.whenReady().then(() => {
+    store = readStore();
+    // 关掉「记住位置」后，下次启动不沿用旧坐标
+    if (store.settings.rememberPosition === false) {
+      store.settings.bounds = null;
+    }
+    const b = store.settings.bounds;
+    if (b && typeof b.x === 'number' && typeof b.y === 'number') {
+      sessionBounds = { x: b.x, y: b.y };
+    }
+    createWindow();
+    createTray();
+
+    // Alt+Space 优先；被占用则退到 Ctrl+Alt+Space
+    let ok = false;
+    try { ok = globalShortcut.register('Alt+Space', toggleWindow); } catch (e) { ok = false; }
+    if (!ok) {
+      try { globalShortcut.register('Control+Alt+Space', toggleWindow); } catch (e) { /* ignore */ }
+    }
+  });
+
+  app.on('will-quit', () => {
+    globalShortcut.unregisterAll();
+    flushWrite();
+  });
+
+  app.on('before-quit', () => { isQuitting = true; });
+
+  // 交给托盘控制，不随窗口关闭退出
+  app.on('window-all-closed', () => { });
+}

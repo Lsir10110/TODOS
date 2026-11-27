@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>便签 TODO</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-shape="pill">
+
+<div class="floater" id="floater">
+
+  <!-- ================= 展开态（A 版 UI） ================= -->
+  <div class="panel" id="panel">
+    <header id="dragZone">
+      <div class="grip"><i></i><i></i><i></i></div>
+      <div class="h-mid">
+        <div class="kicker">TODAY</div>
+        <div class="h-title">今天要做的事</div>
+        <div class="h-sub" id="hSub">—</div>
+      </div>
+      <div class="h-right">
+        <div class="ring-lg">
+          <svg width="38" height="38">
+            <circle cx="19" cy="19" r="16" fill="none" stroke="rgba(43,51,70,.09)" stroke-width="3"/>
+            <circle id="bigArc" cx="19" cy="19" r="16" fill="none" stroke="var(--accent)" stroke-width="3"
+              stroke-linecap="round" stroke-dasharray="100.5" stroke-dashoffset="100"/>
+          </svg>
+          <span class="num" id="bigPct">0%</span>
+        </div>
+        <button class="icon-btn" id="btnCollapse" title="收起（Esc）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+            stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <button class="icon-btn" id="btnOpenSettings" title="设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1A1.7 1.7 0 004.6 9a1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="bar-line"><i id="progressFill" style="width:0%"></i></div>
+
+    <div class="list" id="list"></div>
+
+    <div class="arch-strip">
+      <span id="archCount">已完成 0</span>
+      <button id="openArch">查看归档 →</button>
+    </div>
+
+    <div class="composer">
+      <button class="plus" id="btnFocus" title="聚焦输入框">＋</button>
+      <input id="input" placeholder="添加一件事，回车确认（重要写 !!）" maxlength="80" autocomplete="off">
+      <span class="enter">↵</span>
+    </div>
+
+    <footer>
+      <button id="btnHide" title="隐藏到托盘">隐藏</button>
+      <span class="sp"></span>
+      <span class="ver">STICKY · V1</span>
+    </footer>
+  </div>
+
+  <!-- ================= 收起形态 1：药丸条 ================= -->
+  <div class="pill" id="pill" title="拖动移动 · 点击展开">
+    <div class="ring">
+      <svg width="30" height="30">
+        <circle cx="15" cy="15" r="12" fill="none" stroke="rgba(43,51,70,.10)" stroke-width="2.5"/>
+        <circle id="pillArc" cx="15" cy="15" r="12" fill="none" stroke="var(--accent)" stroke-width="2.5"
+          stroke-linecap="round" stroke-dasharray="75.4" stroke-dashoffset="75.4"/>
+      </svg>
+      <span class="num" id="pillNum">0</span>
+    </div>
+    <div class="txt">
+      <b id="pillMain">今天还有 0 件事</b>
+      <small id="pillSub">—</small>
+    </div>
+    <span class="chev">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+        stroke-linecap="round" stroke-linejoin="round"><path d="M18 15l-6-6-6 6"/></svg>
+    </span>
+  </div>
+
+  <!-- ================= 收起形态 2：圆钮 ================= -->
+  <div class="orb" id="orb" title="拖动移动 · 点击展开">
+    <span class="ring">
+      <svg width="56" height="56" viewBox="0 0 56 56">
+        <circle cx="28" cy="28" r="25" fill="none" stroke="rgba(91,124,250,.10)" stroke-width="2"/>
+        <circle id="orbArc" cx="28" cy="28" r="25" fill="none" stroke="var(--accent)" stroke-width="2"
+          stroke-linecap="round" stroke-dasharray="157" stroke-dashoffset="157"/>
+      </svg>
+    </span>
+    <span class="n" id="orbN">0</span>
+    <span class="dot"></span>
+  </div>
+
+  <!-- ================= 收起形态 3：边缘条 ================= -->
+  <div class="rail" id="rail" title="点击展开">
+    <span class="mark"></span>
+    <span class="n" id="railN">0</span>
+  </div>
+
+  <!-- ================= 设置面板 ================= -->
+  <div class="sheet" id="settings">
+    <div class="sheet-head">
+      <button class="back" id="closeSettings" title="返回">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <b>设置</b>
+      <span class="ver">V1</span>
+    </div>
+    <div class="sheet-body">
+
+      <div class="sec">
+        <h5>收起形态</h5>
+        <div class="modes" id="modeCards">
+          <button class="mode-card on" data-mode="pill">
+            <span class="diagram pill"><i></i></span>
+            <span class="mtxt"><b>药丸条</b><span>274×52 · 进度环 + 待办数，信息最全（默认）</span></span>
+            <span class="checkdot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4"
+              stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>
+          </button>
+          <button class="mode-card" data-mode="orb">
+            <span class="diagram orb"><i></i></span>
+            <span class="mtxt"><b>圆钮</b><span>56×56 · 占地最小，环上看完成度</span></span>
+            <span class="checkdot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4"
+              stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>
+          </button>
+          <button class="mode-card" data-mode="rail">
+            <span class="diagram rail"><i></i></span>
+            <span class="mtxt"><b>边缘条</b><span>12×132 · 吸附屏幕右缘，悬停变宽</span></span>
+            <span class="checkdot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4"
+              stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <h5>主题色</h5>
+        <div class="swatches" id="swatches"></div>
+      </div>
+
+      <div class="sec">
+        <h5>玻璃浓度</h5>
+        <div class="slider-row">
+          <input type="range" id="glassRange" min="0" max="100" value="88">
+          <span class="val" id="glassVal">88%</span>
+        </div>
+      </div>
+
+      <div class="sec">
+        <h5>窗口</h5>
+        <div class="switch-row">
+          <span>始终置顶<small>关闭后可能被其它窗口盖住</small></span>
+          <button class="sw-track on" data-switch="alwaysOnTop"></button>
+        </div>
+        <div class="switch-row">
+          <span>不进任务栏<small>浮窗定位，用托盘 / ⌥ Space 唤出</small></span>
+          <span class="mini-ok">固定</span>
+        </div>
+        <div class="switch-row">
+          <span>记住位置<small>按展开态位置记忆，收起时按锚点推导</small></span>
+          <button class="sw-track on" data-switch="rememberPosition"></button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <h5>快捷键</h5>
+        <div class="kv"><span>显示 / 隐藏</span><span><kbd>Alt</kbd> + <kbd>Space</kbd></span></div>
+        <div class="kv"><span>新增一条</span><span><kbd>n</kbd></span></div>
+        <div class="kv"><span>收起</span><span><kbd>Esc</kbd></span></div>
+      </div>
+
+      <div class="sec">
+        <h5>数据 <span class="pill2">v1.1 开放</span></h5>
+        <div class="data-row">
+          <button disabled title="第一版先保留接口">导出 JSON</button>
+          <button disabled title="第一版先保留接口">导入 JSON</button>
+        </div>
+        <p class="data-note">v1 只做本地单文件持久化：<br>
+          <code id="storePath">%APPDATA%\StickyTodo\tasks.json</code><br>
+          数据结构已按可导入导出设计（设计文档 §7），v1.1 直接接 UI。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 归档面板 ================= -->
+  <div class="sheet" id="arch">
+    <div class="sheet-head">
+      <button class="back" id="closeArch" title="返回">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <b>已归档</b>
+      <span class="ver">可撤回</span>
+    </div>
+    <div class="sheet-body">
+      <div class="arch-list" id="archList"></div>
+    </div>
+  </div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

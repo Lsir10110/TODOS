@@ -1,0 +1,21 @@
+const { app, BrowserWindow } = require('electron');
+const path = require('path');
+const fs = require('fs');
+
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({
+    width: 1260,
+    height: 700,
+    show: true,
+    frame: false,
+    resizable: false,
+    backgroundColor: '#eef2fa',
+    webPreferences: { contextIsolation: true, nodeIntegration: false }
+  });
+  await win.loadFile(path.join(__dirname, 'poster.html'));
+  await new Promise((r) => setTimeout(r, 900));
+  const img = await win.webContents.capturePage();
+  fs.writeFileSync(path.join(__dirname, 'preview.png'), img.toPNG());
+  console.log('POSTER_OK');
+  app.quit();
+});

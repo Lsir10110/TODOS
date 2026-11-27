@@ -1,0 +1,46 @@
+{
+  "name": "sticky-todo",
+  "productName": "便签 TODO",
+  "version": "0.1.0",
+  "description": "桌面便签 TODO：A 版玻璃 UI + 药丸 / 圆钮 / 边缘条 三种可切换收起形态",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --enable-logging",
+    "dist": "electron-builder --win portable"
+  },
+  "build": {
+    "appId": "com.local.stickytodo",
+    "productName": "便签TODO",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/icon.png",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "sticky-todo.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.4.1",
+    "electron-builder": "^26.18.0"
+  }
+}

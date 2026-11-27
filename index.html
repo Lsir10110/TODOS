@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>桌面便签 TODO · 四套设计草案（可交互预览）</title>
+<style>
+  :root{
+    --ink:#23262e; --ink2:#5c6270; --ink3:#8d94a3;
+    --line:rgba(35,38,46,.10);
+    --bg:#f5f6f9; --card:#fff;
+    --accent:#5b6cff;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:
+      radial-gradient(900px 520px at 12% -8%, #eef1ff 0%, transparent 60%),
+      radial-gradient(760px 520px at 92% 4%, #eefaf6 0%, transparent 55%),
+      var(--bg);
+    color:var(--ink);
+    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1160px;margin:0 auto;padding:56px 28px 90px}
+
+  /* Hero */
+  .hero{display:flex;gap:28px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;margin-bottom:26px}
+  .hero .l{max-width:660px}
+  .kicker{font-size:11px;letter-spacing:.22em;font-weight:700;color:var(--accent);margin-bottom:12px}
+  h1{margin:0 0 12px;font-size:34px;line-height:1.28;letter-spacing:-.01em}
+  h1 em{font-style:normal;color:var(--accent)}
+  .lede{margin:0;color:var(--ink2);font-size:14px;line-height:1.85}
+  .meta{font-size:12px;color:var(--ink3);line-height:2;border-left:2px solid rgba(91,108,255,.25);padding-left:14px}
+  .meta b{color:var(--ink2);font-weight:600}
+
+  .notice{
+    display:flex;gap:10px;align-items:flex-start;margin:22px 0 34px;padding:13px 16px;border-radius:12px;
+    background:rgba(91,108,255,.055);border:1px solid rgba(91,108,255,.14);font-size:12.5px;color:#4d5470;line-height:1.8
+  }
+  .notice b{color:#2f3757}
+
+  /* 已定方向 */
+  .chosen{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:0 0 18px;padding:14px 18px;border-radius:13px;
+    background:linear-gradient(120deg,#232838,#2f3752);color:#e8ebf6;box-shadow:0 20px 40px -34px rgba(30,34,48,.9)}
+  .chosen .ck{font-size:10px;letter-spacing:.16em;font-weight:700;padding:4px 8px;border-radius:5px;
+    background:rgba(255,255,255,.14);color:#cdd5f0;white-space:nowrap}
+  .chosen p{margin:0;flex:1;min-width:260px;font-size:12.5px;line-height:1.8;color:#c6cce0}
+  .chosen b{color:#fff}
+  .chosen a{color:#aebbff;text-decoration:none;font-weight:600;border-bottom:1px solid rgba(174,187,255,.35)}
+  .chosen a:hover{color:#fff;border-color:#fff}
+  .chosen .go{flex:none;font-size:12px;text-decoration:none;background:#fff;color:#232838;padding:8px 14px;border-radius:8px;font-weight:600}
+  .chosen .go:hover{transform:translateY(-1px)}
+
+  /* 试用提示 */
+  .try{display:flex;gap:18px;align-items:center;justify-content:space-between;flex-wrap:wrap;
+    margin:0 0 26px;padding:16px 20px;border-radius:14px;background:#fff;border:1px solid var(--line);
+    box-shadow:0 12px 30px -28px rgba(35,38,46,.6)}
+  .try .tryl{flex:1;min-width:280px;font-size:12.5px;line-height:1.85;color:#4d5464}
+  .try b{color:#23262e;margin-right:6px}
+  .try a{color:var(--accent);text-decoration:none}
+  .try a:hover{text-decoration:underline}
+  .try code{background:#f2f3f8;border:1px solid var(--line);padding:1px 5px;border-radius:4px;font-size:12px}
+  .trybtn{flex:none;text-decoration:none;font-size:12.5px;background:var(--ink);color:#fff;padding:9px 16px;border-radius:9px;transition:.16s}
+  .trybtn:hover{transform:translateY(-1px);box-shadow:0 10px 20px -12px rgba(35,38,46,.8)}
+
+  /* Nav chips */
+  .nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .nav a{
+    text-decoration:none;font-size:12px;color:#3b4256;background:#fff;border:1px solid var(--line);
+    padding:7px 13px;border-radius:999px;transition:.16s;box-shadow:0 1px 2px rgba(35,38,46,.04)
+  }
+  .nav a:hover{border-color:rgba(91,108,255,.45);color:var(--accent);transform:translateY(-1px)}
+
+  /* Demo card */
+  .demo{
+    background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden;margin:26px 0 34px;
+    box-shadow:0 24px 60px -40px rgba(35,38,46,.45),0 2px 6px rgba(35,38,46,.03)
+  }
+  .demo-head{display:flex;gap:18px;padding:22px 24px 18px;align-items:flex-start;flex-wrap:wrap;
+    border-bottom:1px solid var(--line);background:linear-gradient(180deg,#fdfdff,#fff)}
+  .demo-head .tag{
+    flex:none;width:46px;height:46px;border-radius:13px;display:grid;place-items:center;font-weight:800;font-size:18px;
+    color:#fff;letter-spacing:-.02em
+  }
+  .tag.a{background:linear-gradient(150deg,#7d90ff,#5566f0)}
+  .tag.b{background:linear-gradient(150deg,#d9a066,#b8793e)}
+  .tag.c{background:linear-gradient(150deg,#8b7cff,#6553ea)}
+  .tag.d{background:linear-gradient(150deg,#6ea48b,#4a7d64)}
+  .demo-head .txt{flex:1;min-width:240px}
+  .demo-head h2{margin:0 0 5px;font-size:18px;letter-spacing:-.01em;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .demo-head h2 small{font-size:11px;font-weight:600;color:var(--ink3);letter-spacing:.1em;border:1px solid var(--line);
+    padding:2px 7px;border-radius:5px}
+  .demo-head p{margin:0;color:var(--ink2);font-size:12.5px;line-height:1.75}
+  .demo-head .acts{display:flex;gap:8px;align-items:center}
+  .demo-head .acts a{
+    font-size:12px;text-decoration:none;color:#3b4256;border:1px solid var(--line);background:#fff;
+    padding:7px 12px;border-radius:9px;transition:.16s;white-space:nowrap
+  }
+  .demo-head .acts a.primary{background:var(--ink);color:#fff;border-color:transparent}
+  .demo-head .acts a:hover{transform:translateY(-1px);box-shadow:0 6px 16px -10px rgba(35,38,46,.6)}
+
+  .frame-wrap{position:relative;background:#eef0f5}
+  iframe{display:block;width:100%;height:640px;border:0;background:#eef0f5}
+  .frame-tip{
+    position:absolute;left:16px;bottom:14px;font-size:10.5px;color:#7c8393;background:rgba(255,255,255,.86);
+    border:1px solid rgba(35,38,46,.08);padding:5px 9px;border-radius:7px;backdrop-filter:blur(6px);pointer-events:none
+  }
+  .fb{display:none;padding:16px 24px;font-size:12px;color:#8a5a4a;background:#fff8f4;border-top:1px solid #f2e4dc}
+  .fb a{color:#8a5a4a}
+
+  .demo-foot{display:grid;grid-template-columns:1.25fr 1fr;gap:0;border-top:1px solid var(--line)}
+  .cellbox{padding:18px 24px 22px}
+  .cellbox + .cellbox{border-left:1px solid var(--line)}
+  .cellbox h4{margin:0 0 9px;font-size:11px;letter-spacing:.16em;color:var(--ink3);font-weight:700}
+  .cellbox ul{margin:0;padding-left:0;list-style:none;font-size:12.5px;color:#414857;line-height:2}
+  .cellbox ul li{position:relative;padding-left:15px}
+  .cellbox ul li::before{content:"";position:absolute;left:2px;top:.78em;width:4px;height:4px;border-radius:50%;background:rgba(91,108,255,.55)}
+  .cellbox .cons li::before{background:rgba(196,120,80,.6)}
+  .cellbox p{margin:0;font-size:12.5px;color:#414857;line-height:1.95}
+  .pillrow{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+  .pill{font-size:10.5px;color:#4d5470;background:#f4f5fa;border:1px solid var(--line);padding:3px 8px;border-radius:6px}
+
+  /* 对比表 */
+  .tablecard{background:#fff;border:1px solid var(--line);border-radius:18px;overflow:hidden;margin:14px 0 40px;
+    box-shadow:0 20px 50px -44px rgba(35,38,46,.5)}
+  .tablecard h3{margin:0;padding:20px 24px 16px;font-size:15px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{padding:12px 14px;text-align:left;border-top:1px solid var(--line);vertical-align:top;line-height:1.7}
+  thead th{background:#fafbfe;font-size:11px;letter-spacing:.08em;color:var(--ink3);font-weight:700;border-top:none}
+  tbody tr:hover{background:#fbfcff}
+  td:first-child,th:first-child{padding-left:24px}
+  .namecell{font-weight:600;white-space:nowrap}
+  .dot{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:6px;vertical-align:1px}
+  .d1{background:#5b6cff}.d2{background:#b8793e}.d3{background:#6553ea}.d4{background:#4a7d64}
+
+  /* 设计规律 */
+  .laws{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line)}
+  .laws div{background:#fff;padding:16px 24px}
+  .laws b{display:block;font-size:12.5px;margin-bottom:5px;color:#2b303c}
+  .laws b i{font-style:normal;color:var(--accent);margin-right:8px;font-size:10.5px;letter-spacing:.08em}
+  .laws p{margin:0;font-size:12px;line-height:1.85;color:#4d5464}
+
+  /* 建议 */
+  .rec{background:linear-gradient(155deg,#1e2230,#2a3049);color:#e9ecf6;border-radius:18px;padding:30px 32px;margin:10px 0 34px;
+    box-shadow:0 30px 60px -40px rgba(30,34,48,.8)}
+  .rec .k{font-size:10.5px;letter-spacing:.2em;color:#8f9ac8;font-weight:700;margin-bottom:12px}
+  .rec h3{margin:0 0 12px;font-size:19px;letter-spacing:-.01em}
+  .rec p{margin:0 0 10px;font-size:13px;line-height:1.95;color:#c3c9dd}
+  .rec b{color:#fff}
+  .rec code{background:rgba(255,255,255,.1);padding:1.5px 6px;border-radius:5px;font-size:12px;color:#dfe3f5}
+  .rec ol{margin:14px 0 0;padding-left:20px;font-size:13px;line-height:2;color:#c3c9dd}
+  .rec ol b{color:#fff}
+  .rec .split{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:14px}
+  .rec .box{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:16px 18px}
+  .rec .box h5{margin:0 0 8px;font-size:12px;color:#fff;letter-spacing:.04em}
+  .rec .box ul{margin:0;padding-left:16px;font-size:12.5px;line-height:1.95;color:#c3c9dd}
+
+  /* 参考 */
+  .refs{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin:8px 0 42px}
+  .ref{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;transition:.16s}
+  .ref:hover{transform:translateY(-2px);box-shadow:0 16px 30px -24px rgba(35,38,46,.6);border-color:rgba(91,108,255,.35)}
+  .ref b{display:block;font-size:13px;margin-bottom:4px}
+  .ref a{text-decoration:none;color:inherit}
+  .ref span{font-size:11.5px;color:var(--ink3);line-height:1.75;display:block}
+  .ref span em{font-style:normal;color:var(--ink2)}
+
+  .next{background:#fff;border:1px solid var(--line);border-radius:16px;padding:22px 24px;margin-bottom:20px}
+  .next h3{margin:0 0 12px;font-size:15px}
+  .next ol{margin:0;padding-left:20px;font-size:13px;line-height:2.05;color:#3d4454}
+  .next code{background:#f2f3f8;border:1px solid var(--line);padding:1px 6px;border-radius:5px;font-size:12px}
+
+  footer{font-size:11.5px;color:var(--ink3);line-height:1.9;border-top:1px solid var(--line);padding-top:18px}
+
+  @media (max-width:820px){
+    .demo-foot{grid-template-columns:1fr}
+    .cellbox + .cellbox{border-left:none;border-top:1px solid var(--line)}
+    .rec .split{grid-template-columns:1fr}
+    h1{font-size:26px}
+    iframe{height:560px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hero">
+    <div class="l">
+      <div class="kicker">DESIGN EXPLORATION · 2026.11</div>
+      <h1>桌面便签 <em>TODO</em> 悬浮窗<br>四套可交互设计草案</h1>
+      <p class="lede">
+        目标：一枚不大的、淡淡的、常驻桌面的小窗。收起时几乎不占地方，展开后能快速记一件事；
+        勾完就沉进归档，不再干扰视线。下面是四条差异明显的路线，每一份都能直接点、直接勾、直接导出。
+      </p>
+    </div>
+    <div class="meta">
+      <div><b>形态</b>　展开 / 收起 悬浮窗</div>
+      <div><b>核心</b>　新增 · 勾选 · 归档 · 导入导出</div>
+      <div><b>技术</b>　Electron / Tauri 均适用</div>
+      <div><b>状态</b>　待你挑选路线 → 再出设计文档</div>
+    </div>
+  </div>
+
+  <div class="chosen">
+    <span class="ck">已定方向</span>
+    <p><b>A 的 UI 定稿</b>，把 A / C / D 的收起形态做成设置项（默认药丸）。v1 先做「A 版 UI + 三种可切换收起态」，导入导出只留界面与数据结构。</p>
+    <a class="go" href="designs/v1.html" target="_blank">看 v1 交互原型 ↗</a>
+    <a class="go" style="background:transparent;color:#cdd5f0;border:1px solid rgba(255,255,255,.28)" href="docs/design-v1.md" target="_blank">设计方案 ↗</a>
+  </div>
+
+  <div class="notice">
+    <span>💡</span>
+    <div><b>怎么看：</b>下面四块都是真实可操作的网页（不是截图）。直接在里面输入回车添加、点勾完成、点「导出」下载 JSON。
+    里面的桌面壁纸是<b>模拟的</b>，用来还原透明/磨砂效果；真实运行时窗外就是你的桌面。
+    如果预览区是空白，点右上角「全屏打开」即可。</div>
+  </div>
+
+  <div class="try">
+    <div class="tryl">
+      <b>想先摸一摸实物？</b>
+      <span><a href="https://github.com/juipper/desk-todo" target="_blank" rel="noopener">juipper/desk-todo</a> 几乎就是这个需求的开源成品（Electron，免安装 <code>todo.exe</code>）：收起 220×60 只剩进度环 + 下一件事、勾选后淡出进「已完成 N 项」可撤销、JSON 导入导出 + 每日备份、<code>Ctrl+Alt+T</code> 显隐、拖标题栏移动。花 2 分钟跑一下，你对「想要什么 / 不想要什么」的判断会准很多。</span>
+    </div>
+    <a class="trybtn" href="https://github.com/juipper/desk-todo/releases/latest" target="_blank" rel="noopener">去 Releases ↗</a>
+  </div>
+
+  <div class="nav">
+    <a href="#a">A · 雾面玻璃条</a>
+    <a href="#b">B · 一张便签纸</a>
+    <a href="#c">C · 胶囊挂件</a>
+    <a href="#d">D · 边缘收纳条</a>
+    <a href="#compare">横向对比</a>
+    <a href="#rec">我的建议</a>
+    <a href="#refs">参考项目</a>
+    <a href="#next">下一步</a>
+  </div>
+
+  <!-- ============ A ============ -->
+  <section class="demo" id="a">
+    <div class="demo-head">
+      <div class="tag a">A</div>
+      <div class="txt">
+        <h2>雾面玻璃条 <small>GLASS RIBBON</small></h2>
+        <p>展开是一块 324×456 的磨砂玻璃面板，收起压成一枚 274×52 的药丸；只留一个进度环和一句「今天还有 3 件事」。最"桌面原生"的一版。</p>
+      </div>
+      <div class="acts">
+        <a href="designs/a-glass.html" class="primary" target="_blank">全屏打开 ↗</a>
+      </div>
+    </div>
+    <div class="frame-wrap">
+      <iframe src="designs/a-glass.html" loading="lazy" title="方案A"></iframe>
+      <div class="frame-tip">可交互 · 回车添加 / 点勾完成 / 导出 JSON</div>
+      <div class="fb">预览加载失败？<a href="designs/a-glass.html" target="_blank">点这里单独打开 A</a></div>
+    </div>
+    <div class="demo-foot">
+      <div class="cellbox">
+        <h4>设计要点</h4>
+        <ul>
+          <li>玻璃拟态按「2.0」做法：模糊 20px + 饱和度 165% + 上左 1px 受光边 + 极淡噪点，避免塑料感</li>
+          <li>高光跟随鼠标，玻璃像"被光照到"，而不是一张贴图</li>
+          <li>收起态是压缩信息，不是砍功能：进度环 + 待办数 + 日期</li>
+          <li>勾选 → 划掉 → 整行塌陷 → 沉入「归档」，全程约 0.7s</li>
+        </ul>
+      </div>
+      <div class="cellbox cons">
+        <h4>取舍</h4>
+        <ul>
+          <li>玻璃依赖系统合成，Windows 上要做好回退（不透明淡色）</li>
+          <li>淡色玻璃在浅色壁纸上对比度偏低，需要 1px 描边兜底</li>
+          <li>四套里视觉最"轻"，但也是最挑壁纸的一版</li>
+        </ul>
+        <div class="pillrow"><span class="pill">淡雾蓝</span><span class="pill">四色主题</span><span class="pill">Electron 最稳</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ B ============ -->
+  <section class="demo" id="b">
+    <div class="demo-head">
+      <div class="tag b">B</div>
+      <div class="txt">
+        <h2>一张便签纸 <small>PAPER NOTE</small></h2>
+        <p>300×400 的拟物便签：纸纤维、右下折角、顶部和纸胶带，勾选框是手绘的。收起后折成一枚 64×64 的折角书签，只剩一个数字。</p>
+      </div>
+      <div class="acts">
+        <a href="designs/b-paper.html" class="primary" target="_blank">全屏打开 ↗</a>
+      </div>
+    </div>
+    <div class="frame-wrap">
+      <iframe src="designs/b-paper.html" loading="lazy" title="方案B"></iframe>
+      <div class="frame-tip">可交互 · 纸感材质 / 手写打勾</div>
+      <div class="fb">预览加载失败？<a href="designs/b-paper.html" target="_blank">点这里单独打开 B</a></div>
+    </div>
+    <div class="demo-foot">
+      <div class="cellbox">
+        <h4>设计要点</h4>
+        <ul>
+          <li>不靠模糊，靠材质：纸纹（feTurbulence）+ 折角 + 胶带 + 一点点倾斜，情绪最强</li>
+          <li>勾选是"手写一笔"（SVG 路径绘制），比打勾图标更有完成感</li>
+          <li>收起态用折角书签表达"待办数量"，像贴在桌角的提醒</li>
+          <li>全固体色，无合成依赖，任何机器渲染一致</li>
+        </ul>
+      </div>
+      <div class="cellbox cons">
+        <h4>取舍</h4>
+        <ul>
+          <li>拟物风对配色、阴影很敏感，做糙了容易像"2009 年软件"</li>
+          <li>深色壁纸上，浅纸块面积感强，会比 A 更"显眼"</li>
+          <li>适合"想被看见"的待办，不适合追求隐身的人</li>
+        </ul>
+        <div class="pillrow"><span class="pill">淡奶黄</span><span class="pill">零合成依赖</span><span class="pill">情绪化</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ C ============ -->
+  <section class="demo" id="c">
+    <div class="demo-head">
+      <div class="tag c">C</div>
+      <div class="txt">
+        <h2>胶囊挂件 <small>CAPSULE DOCK</small></h2>
+        <p>收起是右下角一枚 56px 圆钮，环上直接看出完成度；点开从右下角"长"出 316×430 的极简白卡，待办 / 归档两个 tab。最干净、最现代。</p>
+      </div>
+      <div class="acts">
+        <a href="designs/c-capsule.html" class="primary" target="_blank">全屏打开 ↗</a>
+      </div>
+    </div>
+    <div class="frame-wrap">
+      <iframe src="designs/c-capsule.html" loading="lazy" title="方案C"></iframe>
+      <div class="frame-tip">可交互 · 按 / 聚焦输入 · Esc 收起</div>
+      <div class="fb">预览加载失败？<a href="designs/c-capsule.html" target="_blank">点这里单独打开 C</a></div>
+    </div>
+    <div class="demo-foot">
+      <div class="cellbox">
+        <h4>设计要点</h4>
+        <ul>
+          <li>收起态最小（56px），像个桌面小组件，几乎不占地方</li>
+          <li>展开方向朝上、贴着屏幕角，阅读动线短，不挡中间工作区</li>
+          <li>Notion 式排版：细字重、灰阶克制、只用一种强调色</li>
+          <li>归档做成第二个 tab，勾完自动计数，不打断当前列表</li>
+        </ul>
+      </div>
+      <div class="cellbox cons">
+        <h4>取舍</h4>
+        <ul>
+          <li>收起时"看不见内容"，适合高频但不要求一眼读全的场景</li>
+          <li>点击才展开，比 A 多一步；可用悬停展开弥补</li>
+          <li>四套里最百搭，也最不容易出错</li>
+        </ul>
+        <div class="pillrow"><span class="pill">纯白极简</span><span class="pill">占地最小</span><span class="pill">开发最快</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ D ============ -->
+  <section class="demo" id="d">
+    <div class="demo-head">
+      <div class="tag d">D</div>
+      <div class="txt">
+        <h2>边缘收纳条 <small>EDGE RAIL</small></h2>
+        <p>平时只是屏幕右缘一条 11px 的光条，鼠标移近才滑出 344×474 的抽屉；移开 1.2 秒自动收回。给"不想被同事看见待办"的人。</p>
+      </div>
+      <div class="acts">
+        <a href="designs/d-rail.html" class="primary" target="_blank">全屏打开 ↗</a>
+      </div>
+    </div>
+    <div class="frame-wrap">
+      <iframe src="designs/d-rail.html" loading="lazy" title="方案D"></iframe>
+      <div class="frame-tip">可交互 · 悬停右缘滑出 · 自动收起</div>
+      <div class="fb">预览加载失败？<a href="designs/d-rail.html" target="_blank">点这里单独打开 D</a></div>
+    </div>
+    <div class="demo-foot">
+      <div class="cellbox">
+        <h4>设计要点</h4>
+        <ul>
+          <li>收起态存在感最低：一条贴着屏幕边缘的细光条，可设为半隐藏</li>
+          <li>悬停即出、移开即收，不打断桌面上的其他工作</li>
+          <li>抽屉纵向空间大，适合一天 8~15 条的中等清单</li>
+          <li>与"屏幕边缘吸附"天然契合，多屏时每屏一条</li>
+        </ul>
+      </div>
+      <div class="cellbox cons">
+        <h4>取舍</h4>
+        <ul>
+          <li>悬停展开在触控板上容易误触发，需要"点击展开"开关</li>
+          <li>抽屉尺寸最大，遮住右侧内容的风险最高</li>
+          <li>更像"辅助面板"，不如 A/B 有"便签"的性格</li>
+        </ul>
+        <div class="pillrow"><span class="pill">淡鼠尾草绿</span><span class="pill">隐身感强</span><span class="pill">多屏友好</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 对比 ============ -->
+  <div class="tablecard" id="compare">
+    <h3>横向对比</h3>
+    <table>
+      <thead>
+        <tr><th>维度</th><th>A 雾面玻璃条</th><th>B 便签纸</th><th>C 胶囊挂件</th><th>D 边缘收纳条</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="namecell">第一印象</td>
+          <td><span class="dot d1"></span>轻盈、像系统组件</td>
+          <td><span class="dot d2"></span>温暖、像真的便签</td>
+          <td><span class="dot d3"></span>干净、像现代 App</td>
+          <td><span class="dot d4"></span>安静、几乎不存在</td>
+        </tr>
+        <tr>
+          <td class="namecell">收起形态</td>
+          <td>274×52 药丸条</td>
+          <td>64×64 折角书签</td>
+          <td>56×56 圆钮</td>
+          <td>11×132 边缘光条</td>
+        </tr>
+        <tr>
+          <td class="namecell">展开尺寸</td>
+          <td>324 × 456</td>
+          <td>300 × 400</td>
+          <td>316 × 430</td>
+          <td>344 × 474</td>
+        </tr>
+        <tr>
+          <td class="namecell">收起时能看到</td>
+          <td>进度环 + 待办数 + 日期</td>
+          <td>只有数量</td>
+          <td>进度环 + 数量 + 红点</td>
+          <td>几乎无信息（可悬停偷看）</td>
+        </tr>
+        <tr>
+          <td class="namecell">配色建议</td>
+          <td>雾蓝 / 樱粉 / 薄荷 / 沙金</td>
+          <td>奶黄纸 + 赭色，固定材质色</td>
+          <td>纯白 + 一点紫，克制的强调色</td>
+          <td>暖白 + 鼠尾草绿</td>
+        </tr>
+        <tr>
+          <td class="namecell">实现难度</td>
+          <td>中（透明 + 亚克力 + 描边回退）</td>
+          <td>低（纯 CSS/字体，无合成依赖）</td>
+          <td>低（一个 HTML 页面 + 窗口缩放）</td>
+          <td>中（贴边定位 + 自动收起阈值）</td>
+        </tr>
+        <tr>
+          <td class="namecell">窗口行为</td>
+          <td>置顶 / 跟随桌面，二选一</td>
+          <td>置顶或"钉在桌面层"</td>
+          <td>置顶，点击外部收起</td>
+          <td>贴边 + 鼠标穿透边缘检测</td>
+        </tr>
+        <tr>
+          <td class="namecell">性格</td>
+          <td>高级感、克制</td>
+          <td>陪伴感、手作</td>
+          <td>效率工具、通用</td>
+          <td>隐私人格、副屏利器</td>
+        </tr>
+        <tr>
+          <td class="namecell">适合谁</td>
+          <td>喜欢 Windows 11 磨砂质感的人</td>
+          <td>喜欢纸笔、看得见才安心的人</td>
+          <td>想要极简、低干扰的人</td>
+          <td>屏幕大 / 双屏、待办不想被看见的人</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ============ 规律 ============ -->
+  <div class="tablecard" id="laws">
+    <h3>八条设计规律 —— 四套原型都是按这套参数做的</h3>
+    <div class="laws">
+      <div><b><i>01</i>玻璃参数</b><p>blur 18px + saturate 160% + brightness 1.05；渐变 145°（左上亮→右下暗）；上/左 1px 受光边、下/右 1px 暗边；噪点用 feTurbulence，3–5% 透明度、overlay 混合。</p></div>
+      <div><b><i>02</i>淡色不脏</b><p>固定一个色相，S 8–18%、L 92–96% 做底；文字用同色相 L≈30% 的深色，而不是 #333；投影掺 15% 主题色；必须有 1px 受光边定边界，否则淡色会糊成一片。</p></div>
+      <div><b><i>03</i>收起态排序</b><p>按信息量：220×60 横条（进度环 + 下一件事）＞ 圆形浮标 ＞ 单行 ＞ 边缘细条。无论哪种，都要留一个「未完成数字」，否则等于关掉。</p></div>
+      <div><b><i>04</i>归档节奏</b><p>0–120ms 打勾 → 120–300ms 行高坍缩淡出 → 300ms 移出列表、归档计数 +1；邻行 spring 补位。不加确认弹窗。</p></div>
+      <div><b><i>05</i>小尺寸排版</b><p>正文 12–13px / 行高 1.4，元信息 11px，行高 30–32px，左右留白 10–12px；图标 16px、点击热区 ≥28px；一屏 5–7 条，超出滚动而不是缩字。</p></div>
+      <div><b><i>06</i>拖拽与热区</b><p><code>-webkit-app-region: drag</code> 只给标题条和空白区，控件一律 no-drag；边缘 6px 缩放、四角 16px；位置 clamp 进屏幕并吸附边缘。</p></div>
+      <div><b><i>07</i>层级与穿透</b><p>alwaysOnTop + skipTaskbar + 不抢焦点；「跟随桌面」用前台窗口判断；给一个「穿透/交互」开关，托盘 + 全局热键兜底。</p></div>
+      <div><b><i>08</i>能力克制</b><p>第一版不做子任务、重复任务、拖拽排序、云同步、系统提醒——先把「加 / 勾 / 归档 / 导入导出」四件事做顺。</p></div>
+    </div>
+  </div>
+
+  <!-- ============ 建议 ============ -->
+  <div class="rec" id="rec">
+    <div class="k">MY RECOMMENDATION</div>
+    <h3>建议路线：以 A 为骨，把 C 的收起态和 D 的贴边能力做成"形态切换"</h3>
+    <p>
+      理由：<b>你要的其实是"一枚淡色小窗 + 一眼看见今天"</b>，A 的信息密度和气质最贴合（收起还能看到进度和数量，不像 C 收起后只剩数字）；
+      而 C 的圆形收起态、D 的贴边自动收起，本质是<b>同一套状态机的三种外形</b>，没必要做成三个产品。
+    </p>
+    <div class="split">
+      <div class="box">
+        <h5>主形态（默认）</h5>
+        <ul>
+          <li>玻璃面板 320×440，可拖拽、可缩放</li>
+          <li>收起为药丸条：进度环 + 待办数 + 日期</li>
+          <li>淡色四主题，默认雾蓝，可调浓度</li>
+          <li>勾选 → 划掉 → 塌陷 → 归档（不占列表）</li>
+        </ul>
+      </div>
+      <div class="box">
+        <h5>可选皮肤（同一套逻辑）</h5>
+        <ul>
+          <li>形态切换：药丸 / 圆钮 / 边缘条，设置里选</li>
+          <li>置顶 / 跟随桌面 / 贴边 三种窗口策略</li>
+          <li>导入导出 JSON（含版本号，便于以后迁移）</li>
+          <li>托盘 + 全局快捷键（Alt+Space 显隐）</li>
+        </ul>
+      </div>
+    </div>
+    <ol>
+      <li><b>先定形态</b>：选 A / B / C / D 其中一版作为主视觉，或「A 为主 + C 的圆钮收起态」这种组合。</li>
+      <li><b>再定窗口策略</b>：始终置顶 / 回到桌面才出现 / 贴边——三者体验差别很大，建议先做置顶，后续加开关。</li>
+      <li><b>最后定数据</b>：本地优先（JSON 单文件），先不上云；导入导出即备份。</li>
+    </ol>
+  </div>
+
+  <!-- ============ 参考 ============ -->
+  <h3 id="refs" style="font-size:15px;margin:0 0 12px">参考项目（开源，已梳理实现思路与界面特征）</h3>
+  <div class="refs">
+    <div class="ref"><a href="https://github.com/juipper/desk-todo" target="_blank" rel="noopener">
+      <b>desk-todo ↗<span style="color:#c2703f;font-size:10.5px;margin-left:6px">最接近本项目</span></b>
+      <span><em>Electron · 原生 JS</em>　无边框置顶圆角，<b>收起态 220×60 = 进度环 + 下一件事</b>；勾选淡出进「已完成 N 项」可撤销；JSON 导入导出 + 每日备份；Ctrl+Alt+T 显隐、托盘、记忆位置。几乎就是你描述的产品，值得先跑一遍。</span>
+    </a></div>
+    <div class="ref"><a href="https://github.com/Uranus1952/trans-todo" target="_blank" rel="noopener">
+      <b>Onederz / trans-todo ↗</b>
+      <span><em>Electron + Win32 亚克力</em>　磨砂玻璃悬浮待办，浓度 8%~96%、四种预设、跟随桌面显隐。本次 A 方案的主要参考。</span>
+    </a></div>
+    <div class="ref"><a href="https://github.com/Tujiu118/Floating-Task-List" target="_blank" rel="noopener">
+      <b>Floating-Task-List ↗</b>
+      <span><em>React + Electron</em>　0–100% 透明度可调的无边框挂件，拖动热区只在顶/底两条，列表不抢拖动。</span>
+    </a></div>
+    <div class="ref"><a href="https://github.com/xiaoyu9455/floating-tasks" target="_blank" rel="noopener">
+      <b>floating-tasks ↗</b>
+      <span><em>C# WinForms</em>　三栏展开 / 折叠成一行，<b>折叠高度可拖</b>——行数多时比固定胶囊更省位。</span>
+    </a></div>
+    <div class="ref"><a href="https://github.com/shakee93/todopop" target="_blank" rel="noopener">
+      <b>todopop ↗</b>
+      <span><em>SwiftUI 菜单栏</em>　徽标「✓3」（0 时隐藏）、底部细进度条 +「N of M done」，微交互很值得抄。</span>
+    </a></div>
+    <div class="ref"><a href="https://github.com/shakerbr/carrot-notes" target="_blank" rel="noopener">
+      <b>carrot-notes ↗</b>
+      <span><em>Tauri 2 + Rust</em>　每条笔记独立窗、pin 置顶、Markdown 落盘、导出即 .md——Tauri 路线的样例。</span>
+    </a></div>
+    <div class="ref"><a href="https://github.com/felixhageloh/uebersicht" target="_blank" rel="noopener">
+      <b>Übersicht ↗</b>
+      <span><em>macOS · HTML 桌面组件</em>　组件就是单文件 HTML/JSX；默认<b>点击穿透</b>，低干扰浮窗的正确默认。</span>
+    </a></div>
+    <div class="ref"><a href="https://github.com/rainmeter/rainmeter" target="_blank" rel="noopener">
+      <b>Rainmeter ↗</b>
+      <span><em>C++ · 皮肤 INI</em>　它的皮肤配置项（Position / ClickThrough / Draggable / SnapEdges / SavePosition）正好是我们的窗口配置清单。</span>
+    </a></div>
+  </div>
+  <p style="font-size:11.5px;color:#8d94a3;margin:-26px 0 42px">完整 12 个项目 + 逐项借鉴点 + 7 条设计规律，见 <code style="background:#eef0f7;padding:1px 5px;border-radius:4px">research/references.md</code>。</p>
+
+  <!-- ============ 下一步 ============ -->
+  <div class="next" id="next">
+    <h3>下一步（需要你拍板）</h3>
+    <ol>
+      <li>选一个主方案：<code>A</code> / <code>B</code> / <code>C</code> / <code>D</code>，或者说「A + C 的收起态」这类组合，我再出融合稿。</li>
+      <li>告诉我三个偏好：<b>窗口是否始终置顶</b>、<b>要不要托盘/全局快捷键</b>、<b>淡色偏冷还是偏暖</b>。</li>
+      <li>确认后我出《设计文档》：窗口规格（尺寸/圆角/阴影/层级）、交互状态机（展开-收起-勾选-归档-导入导出）、
+        数据结构与 JSON 格式、技术选型对比（Electron vs Tauri）、里程碑拆分。</li>
+    </ol>
+  </div>
+
+  <footer>
+    文档与四个原型：<code>D:\TODOS\designs\</code>　·　调研笔记：<code>D:\TODOS\research\references.md</code><br>
+    原型均为纯 HTML/CSS/JS，不依赖任何外部资源，双击即可在浏览器打开；数据只存在浏览器 localStorage 里，可随时「恢复示例」。
+  </footer>
+</div>
+
+<script>
+  // iframe 加载失败时给出兜底提示
+  document.querySelectorAll('iframe').forEach(f=>{
+    const fb = f.parentElement.querySelector('.fb');
+    f.addEventListener('error', ()=>{ if(fb) fb.style.display='block'; });
+    setTimeout(()=>{
+      try{
+        const d = f.contentDocument;
+        if(d && !d.body){ if(fb) fb.style.display='block'; }
+      }catch(e){ /* file:// 下跨域读不到，忽略 */ }
+    }, 1200);
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+'use strict';
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+/*
+ * 最小的权限桥：只暴露任务 CRUD、窗口形态、拖拽、显隐这些必要能力。
+ * 渲染进程拿不到 fs / ipcRenderer 原件。
+ */
+contextBridge.exposeInMainWorld('api', {
+  load: () => ipcRenderer.invoke('store:load'),
+  save: (payload) => ipcRenderer.invoke('store:save', payload),
+
+  getState: () => ipcRenderer.invoke('win:get-state'),
+  collapse: (payload) => ipcRenderer.invoke('win:collapse', payload),
+  setMode: (mode) => ipcRenderer.invoke('win:set-mode', mode),
+  peek: (on) => ipcRenderer.invoke('win:peek', on),
+
+  dragStart: (p) => ipcRenderer.send('win:drag-start', p),
+  dragMove: (p) => ipcRenderer.send('win:drag-move', p),
+  dragEnd: () => ipcRenderer.send('win:drag-end'),
+
+  hide: () => ipcRenderer.send('win:hide'),
+  quit: () => ipcRenderer.send('app:quit'),
+  revealData: () => ipcRenderer.invoke('app:reveal-data'),
+
+  onState: (cb) => ipcRenderer.on('win:state', (_e, s) => cb(s)),
+  onOpenSettings: (cb) => ipcRenderer.on('app:open-settings', () => cb())
+});

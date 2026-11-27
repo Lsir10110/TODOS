@@ -1,0 +1,508 @@
+'use strict';
+
+/*
+ * 便签 TODO · 渲染层逻辑
+ * 与主进程的契约见 preload.js：window.api
+ */
+(function () {
+  const api = window.api;
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+
+  const THEMES = [
+    { id: 'mist',   name: '雾蓝', accent: '#5b7cfa', tint: '255,255,255' },
+    { id: 'sakura', name: '樱粉', accent: '#d9779b', tint: '255,251,253' },
+    { id: 'mint',   name: '薄荷', accent: '#3fa38c', tint: '250,255,253' },
+    { id: 'sand',   name: '沙金', accent: '#b98537', tint: '255,250,240' }
+  ];
+
+  const DEFAULTS = {
+    mode: 'pill',
+    theme: 'mist',
+    glass: 88,
+    alwaysOnTop: true,
+    showInTaskbar: false,
+    rememberPosition: true
+  };
+
+  let S = { tasks: [], archived: [], settings: Object.assign({}, DEFAULTS) };
+  let view = { collapsed: false, mode: 'pill', nativeGlass: false, storeFile: '' };
+  let booted = false;
+
+  /* ---------------- 小工具 ---------------- */
+  function uid() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
+  function hexToRgb(hex) {
+    const h = hex.replace('#', '');
+    const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16);
+    return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+  }
+
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $('#toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 1600);
+  }
+
+  function persist() {
+    if (!api) return;
+    api.save({
+      tasks: S.tasks,
+      archived: S.archived,
+      settings: Object.assign({}, S.settings, { mode: view.mode })
+    });
+  }
+
+  /* ---------------- 外观 ---------------- */
+  function applyTheme(id) {
+    const t = THEMES.find((x) => x.id === id) || THEMES[0];
+    S.settings.theme = t.id;
+    const root = document.documentElement.style;
+    root.setProperty('--accent', t.accent);
+    root.setProperty('--gt', t.tint);
+    root.setProperty('--accent-soft', `rgba(${hexToRgb(t.accent)},.12)`);
+    $$('#swatches .sw').forEach((b) => b.classList.toggle('on', b.dataset.theme === t.id));
+  }
+
+  function applyGlass(v) {
+    const val = Math.max(0, Math.min(100, Math.round(v)));
+    S.settings.glass = val;
+    // 有原生模糊时按设计稿 0.28~0.64；没有原生模糊（透明窗口 + 纯 CSS）必须更实才读得清
+    const native = !!view.nativeGlass;
+    const ga = native ? 0.28 + (val / 100) * 0.36 : 0.55 + (val / 100) * 0.38;
+    const gb = Math.max(0.18, ga - 0.12);
+    const root = document.documentElement.style;
+    root.setProperty('--ga', ga.toFixed(3));
+    root.setProperty('--gb', gb.toFixed(3));
+    const label = $('#glassVal');
+    const range = $('#glassRange');
+    if (label) label.textContent = val + '%';
+    if (range && Number(range.value) !== val) range.value = String(val);
+  }
+
+  function reflectSettings() {
+    $('#glassRange').value = String(S.settings.glass);
+    $('#glassVal').textContent = S.settings.glass + '%';
+    $$('#modeCards .mode-card').forEach((b) => b.classList.toggle('on', b.dataset.mode === S.settings.mode));
+    $$('.sw-track').forEach((b) => {
+      const k = b.dataset.switch;
+      b.classList.toggle('on', !!S.settings[k]);
+    });
+    document.body.dataset.shape = S.settings.mode;
+  }
+
+  function buildSwatches() {
+    const box = $('#swatches');
+    box.innerHTML = '';
+    THEMES.forEach((t) => {
+      const b = document.createElement('button');
+      b.className = 'sw';
+      b.dataset.theme = t.id;
+      b.title = t.name;
+      b.innerHTML = `<span style="--c:${t.accent}"></span>`;
+      b.addEventListener('click', () => {
+        applyTheme(t.id);
+        persist();
+      });
+      box.appendChild(b);
+    });
+  }
+
+  /* ---------------- 形态 ---------------- */
+  function setCollapsed(next) {
+    if (view.collapsed === next) return;
+    view.collapsed = next;
+
+    // 先切 DOM 再改窗口尺寸：避免中间一帧把 320 宽的面板塞进 274 的窗口
+    document.body.classList.toggle('is-collapsed', next);
+    if (!next) {
+      document.body.classList.remove('peeking');
+      closeSheets();
+    }
+    if (api) {
+      api.collapse({ collapsed: next, mode: view.mode }).then((st) => {
+        if (st) {
+          view.nativeGlass = !!st.nativeGlass;
+          applyGlass(S.settings.glass);
+        }
+      }).catch(() => {});
+    }
+  }
+
+  function collapse() { setCollapsed(true); }
+  function expand() { setCollapsed(false); }
+
+  function chooseMode(m) {
+    view.mode = m;
+    S.settings.mode = m;
+    document.body.dataset.shape = m;
+    $$('#modeCards .mode-card').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
+    persist();
+    if (api) api.setMode(m).catch(() => {});
+  }
+
+  /* ---------------- 收起态拖拽（原生 drag-region 会吞掉 click） ---------------- */
+  function bindDrag(el) {
+    let down = false;
+    let moved = 0;
+    let sx = 0;
+    let sy = 0;
+
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      down = true;
+      moved = 0;
+      sx = e.screenX;
+      sy = e.screenY;
+      document.body.classList.add('dragging');
+      try { el.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+      if (api) api.dragStart({ x: e.screenX, y: e.screenY });
+      e.preventDefault();
+    });
+
+    el.addEventListener('pointermove', (e) => {
+      if (!down) return;
+      moved = Math.max(moved, Math.abs(e.screenX - sx) + Math.abs(e.screenY - sy));
+      if (moved > 3 && api) api.dragMove({ x: e.screenX, y: e.screenY });
+    });
+
+    function end() {
+      if (!down) return;
+      down = false;
+      document.body.classList.remove('dragging');
+      if (api) api.dragEnd();
+      if (moved < 5) expand();
+    }
+
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', () => {
+      if (!down) return;
+      down = false;
+      document.body.classList.remove('dragging');
+      if (api) api.dragEnd();
+    });
+  }
+
+  function bindRail() {
+    const rail = $('#rail');
+    rail.addEventListener('click', () => expand());
+    rail.addEventListener('pointerenter', () => {
+      if (!view.collapsed || view.mode !== 'rail') return;
+      document.body.classList.add('peeking');
+      if (api) api.peek(true);
+    });
+    rail.addEventListener('pointerleave', () => {
+      if (!document.body.classList.contains('peeking')) return;
+      document.body.classList.remove('peeking');
+      if (api) api.peek(false);
+    });
+  }
+
+  /* ---------------- 面板 ---------------- */
+  function openSheet(sel) {
+    closeSheets();
+    const el = $(sel);
+    if (el) el.classList.add('open');
+  }
+  function closeSheets() {
+    $$('.sheet.open').forEach((s) => s.classList.remove('open'));
+  }
+
+  function addTask() {
+    const input = $('#input');
+    let v = input.value.trim();
+    if (!v) return;
+    let p = 0;
+    if (/!!\s*$/.test(v)) {
+      p = 1;
+      v = v.replace(/!!\s*$/, '').trim();
+    }
+    if (!v) return;
+    S.tasks.unshift({ id: uid(), text: v, p, tag: '今天', at: Date.now() });
+    input.value = '';
+    persist();
+    render();
+  }
+
+  function finish(id, row) {
+    if (!booted) return;
+    const t = S.tasks.find((x) => x.id === id);
+    if (!t) return;
+    row.classList.add('done');           // 0ms：打勾
+    setTimeout(() => {
+      row.classList.add('vanish');       // 300ms：行塌缩
+      setTimeout(() => {                 // 600ms：归档 + 重排
+        S.tasks = S.tasks.filter((x) => x.id !== id);
+        S.archived.push({ id: t.id, text: t.text, p: t.p ? 1 : 0, doneAt: Date.now() });
+        persist();
+        render();
+      }, 300);
+    }, 300);
+  }
+
+  function renderArch() {
+    const box = $('#archList');
+    box.innerHTML = '';
+    if (!S.archived.length) {
+      const el = document.createElement('div');
+      el.style.cssText = 'font-size:11.5px;color:#8b94a6;padding:18px 2px';
+      el.textContent = '还没有归档内容';
+      box.appendChild(el);
+      return;
+    }
+    S.archived.slice().reverse().forEach((t) => {
+      const row = document.createElement('div');
+      row.className = 'arch-row';
+      const txt = document.createElement('s');
+      txt.textContent = t.text;
+      const btn = document.createElement('button');
+      btn.textContent = '撤回';
+      btn.addEventListener('click', () => {
+        S.archived = S.archived.filter((x) => x.id !== t.id);
+        S.tasks.unshift({ id: t.id, text: t.text, p: t.p ? 1 : 0, tag: '今天', at: Date.now() });
+        persist();
+        render();
+        toast('已恢复到列表');
+      });
+      row.append(txt, btn);
+      box.appendChild(row);
+    });
+  }
+
+  function render() {
+    const pending = S.tasks;
+    const done = S.archived.length;
+    const total = pending.length + done;
+    const pct = total ? Math.round((done / total) * 100) : 0;
+
+    const list = $('#list');
+    list.innerHTML = '';
+
+    if (!pending.length) {
+      const el = document.createElement('div');
+      el.className = 'empty';
+      el.innerHTML = done
+        ? '<span>✓</span>今天的事都做完了<br>按 n 记一笔临时的事'
+        : '<span>＋</span>还没有任务<br>在下面输入，回车添加';
+      list.appendChild(el);
+    } else {
+      pending.forEach((t) => {
+        const row = document.createElement('div');
+        row.className = 'row';
+
+        const check = document.createElement('button');
+        check.className = 'check';
+        check.title = '完成';
+        check.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
+        check.addEventListener('click', (e) => { e.stopPropagation(); finish(t.id, row); });
+
+        const body = document.createElement('div');
+        body.className = 'row-body';
+
+        const txt = document.createElement('div');
+        txt.className = 'row-text';
+        txt.textContent = t.text;
+        if (t.p) {
+          const em = document.createElement('span');
+          em.className = 'em';
+          em.textContent = '重要';
+          txt.appendChild(em);
+        }
+
+        // 默认标签「今天」不重复展示，只在有自定义标签时给一行元信息
+        if (t.tag && t.tag !== '今天') {
+          const meta = document.createElement('div');
+          meta.className = 'row-meta';
+          const tag = document.createElement('span');
+          tag.className = 'tag';
+          tag.textContent = t.tag;
+          meta.appendChild(tag);
+          body.append(txt, meta);
+        } else {
+          body.append(txt);
+        }
+
+        const del = document.createElement('button');
+        del.className = 'del';
+        del.title = '删除';
+        del.textContent = '×';
+        del.addEventListener('click', (e) => {
+          e.stopPropagation();
+          S.tasks = S.tasks.filter((x) => x.id !== t.id);
+          persist();
+          render();
+        });
+
+        row.append(check, body, del);
+        list.appendChild(row);
+      });
+    }
+
+    // 进度环
+    $('#bigArc').style.strokeDashoffset = String(100.5 - (100.5 * pct) / 100);
+    $('#pillArc').style.strokeDashoffset = String(75.4 - (75.4 * pct) / 100);
+    $('#orbArc').style.strokeDashoffset = String(157 - (157 * pct) / 100);
+    $('#bigPct').textContent = pct + '%';
+    $('#progressFill').style.width = (pending.length ? Math.max(pct, 4) : (total ? 100 : 0)) + '%';
+
+    // 日期
+    const d = new Date();
+    const dateTxt = `周${'日一二三四五六'[d.getDay()]} · ${d.getMonth() + 1}月${d.getDate()}日`;
+    $('#hSub').textContent = dateTxt;
+
+    // 三种收起态
+    $('#pillNum').textContent = String(pending.length);
+    $('#pillMain').textContent = pending.length
+      ? `今天还有 ${pending.length} 件事`
+      : (total ? '今天的事都完成了' : '今天还没有任务');
+    $('#pillSub').textContent = `${dateTxt} · 已完成 ${done}`;
+    $('#orbN').textContent = String(pending.length);
+    $('#railN').textContent = String(pending.length);
+
+    $('#archCount').textContent = `已完成 ${done}`;
+    document.body.classList.toggle('urgent', pending.some((t) => t.p));
+
+    renderArch();
+  }
+
+  /* ---------------- 高光跟随 ---------------- */
+  function bindPointerLight() {
+    document.addEventListener('mousemove', (e) => {
+      const f = $('#floater');
+      if (!f) return;
+      const r = f.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) return;
+      f.style.setProperty('--mx', ((e.clientX - r.left) / r.width) * 100 + '%');
+      f.style.setProperty('--my', ((e.clientY - r.top) / r.height) * 100 + '%');
+    });
+  }
+
+  /* ---------------- 事件 ---------------- */
+  function bind() {
+    $('#btnCollapse').addEventListener('click', collapse);
+    $('#btnHide').addEventListener('click', () => { if (api) api.hide(); });
+    $('#btnOpenSettings').addEventListener('click', () => openSheet('#settings'));
+    $('#closeSettings').addEventListener('click', closeSheets);
+    $('#openArch').addEventListener('click', () => openSheet('#arch'));
+    $('#closeArch').addEventListener('click', closeSheets);
+
+    $('#btnFocus').addEventListener('click', () => $('#input').focus());
+    $('#input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); addTask(); }
+      if (e.key === 'Escape') { e.currentTarget.blur(); }
+    });
+
+    // 收起形态
+    $$('#modeCards .mode-card').forEach((card) => {
+      card.addEventListener('click', () => chooseMode(card.dataset.mode));
+    });
+
+    // 浓度：拖动只改视觉，松手才落盘
+    const range = $('#glassRange');
+    range.addEventListener('input', () => applyGlass(range.value));
+    range.addEventListener('change', () => { applyGlass(range.value); persist(); });
+
+    // 窗口开关
+    $$('.sw-track').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const k = btn.dataset.switch;
+        const val = !S.settings[k];
+        S.settings[k] = val;
+        btn.classList.toggle('on', val);
+        persist();
+        if (k === 'rememberPosition') toast(val ? '已开启位置记忆' : '已关闭位置记忆');
+      });
+    });
+
+    // 键盘
+    document.addEventListener('keydown', (e) => {
+      const inField = /^(input|textarea)$/i.test(e.target.tagName || '');
+      if (e.key === 'Escape') {
+        if ($('.sheet.open')) { closeSheets(); return; }
+        if (inField) { e.target.blur(); return; }
+        collapse();
+        return;
+      }
+      if (inField) return;
+      if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        if (view.collapsed) {
+          expand();
+          setTimeout(() => $('#input').focus(), 120);
+        } else {
+          $('#input').focus();
+        }
+      }
+    });
+
+    bindDrag($('#pill'));
+    bindDrag($('#orb'));
+    bindRail();
+    bindPointerLight();
+  }
+
+  /* ---------------- 启动 ---------------- */
+  async function boot() {
+    buildSwatches();
+    bind();
+
+    if (!api) {
+      toast('preload 未加载：窗口能力不可用');
+      render();
+      return;
+    }
+
+    try {
+      const data = await api.load();
+      S.tasks = Array.isArray(data.tasks) ? data.tasks : [];
+      S.archived = Array.isArray(data.archived) ? data.archived : [];
+      S.settings = Object.assign({}, DEFAULTS, data.settings || {});
+      view = Object.assign(view, data.view || {});
+
+      document.body.dataset.shape = view.mode || 'pill';
+      document.body.classList.toggle('is-collapsed', !!view.collapsed);
+
+      applyTheme(S.settings.theme);
+      applyGlass(S.settings.glass);
+      reflectSettings();
+      $('#storePath').textContent = view.storeFile || '%APPDATA%\\StickyTodo\\tasks.json';
+      render();
+      booted = true;
+    } catch (err) {
+      console.error(err);
+      toast('数据读取失败，已用空白列表启动');
+      render();
+      booted = true;
+    }
+
+    api.onState((st) => {
+      if (!st) return;
+      const wasCollapsed = view.collapsed;
+      view = Object.assign(view, st);
+      if (view.mode) S.settings.mode = view.mode;
+      if (view.nativeGlass !== undefined) view.nativeGlass = !!view.nativeGlass;
+      document.body.dataset.shape = view.mode || 'pill';
+      document.body.classList.toggle('is-collapsed', !!view.collapsed);
+      if (view.collapsed !== wasCollapsed) {
+        if (view.collapsed) closeSheets();
+        if (!view.collapsed) document.body.classList.remove('peeking');
+      }
+      reflectSettings();
+      applyGlass(S.settings.glass);
+      render();
+    });
+
+    api.onOpenSettings(() => {
+      if (view.collapsed) expand();
+      setTimeout(() => openSheet('#settings'), 140);
+    });
+  }
+
+  boot();
+})();
