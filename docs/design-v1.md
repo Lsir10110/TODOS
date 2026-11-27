@@ -43,8 +43,8 @@
 | `--ink-2` | `#5B6579` | 次级文字 |
 | `--ink-3` | `#8B94A6` | 元信息、占位符 |
 | `--line` | `rgba(43,51,70,.10)` | 分隔线、描边 |
-| 玻璃上层 | `rgba(255,255,255, .28–.64)` | 由「浓度」滑杆控制 |
-| 玻璃下层 | 上层 alpha − 0.18 | 145° 渐变的下半段 |
+| 玻璃上层 | 原生亚克力 `rgba(255,255,255, .62–.88)`；退回 CSS 时 `.55–.93` | 由「浓度」滑杆控制；原生路径的模糊与透色由系统 DWM 给 |
+| 玻璃下层 | 上层 alpha − 0.10（原生）/ − 0.12（兜底） | 145° 渐变的下半段 |
 | 主题·雾蓝 | `#5B7CFA` | 默认，勾选 / 进度 / 强调 |
 | 主题·樱粉 | `#D9779B` | 备选 |
 | 主题·薄荷 | `#3FA38C` | 备选 |
@@ -336,11 +336,11 @@ new BrowserWindow({
 
 三条路，按顺序试：
 
-1. **Electron 原生材质**：`backgroundMaterial: 'acrylic'`（Win11）。能用就最省事，注意它和 `transparent: true` 可能互斥，需要实测；
-2. **原生 helper**：PowerShell + 内联 C# 调 `SetWindowCompositionAttribute`（参考 trans-todo），做亚克力 + DWM 圆角；
-3. **设计兜底（一定能成）**：不做桌面模糊，把浓度下限提到 **0.88–0.96**，用「实色贴片 + 受光边 + 噪点 + 投影」表达玻璃感。远看是玻璃，近看是纸片，仍然好看。
+1. **Electron 原生材质**：`setBackgroundMaterial('acrylic')`（Win11 22H2+）。**已实测可行**：Electron 45 / Windows 11 上，`transparent: true` 的无边框窗叠加亚克力后，背后的窗口内容被真实模糊且透色（见 `_glasstest/g-acrylic-t.png`、`shots/preview.png` 同款机位）；
+2. **原生 helper**：PowerShell + 内联 C# 调 `SetWindowCompositionAttribute`（参考 trans-todo）。① 跑通后**不再需要**；
+3. **设计兜底（老系统）**：不做桌面模糊，把白层提到 **0.88–0.96**，用「实色贴片 + 受光边 + 噪点 + 投影」表达玻璃感。Win10 / 远程桌面下自动落到这一档。
 
-> 建议 M1 里先花 30 分钟验证 ①；不行就先按 ③ 出可运行版本，①/② 作为 v1.1 的视觉增强。**不要让玻璃阻塞第一版。**
+> 结论：v1 默认走 ①（失败自动退 ③，`STICKY_ACRYLIC=0` 可强制关）；② 不实现。白层透明确保值 62%–88%：再低碳色就压不住，深色壁纸下正文对比度不达标。
 
 ### 7.4 **拖拽的坑**
 
@@ -383,9 +383,11 @@ npm.cmd run dist   # 出免安装 exe（electron-builder portable，产物在 ap
 | 变量 | 作用 |
 | --- | --- |
 | `STICKY_ANIMATE=1` | 展开/收起时用 180ms 窗口补间（默认瞬时，避免透明窗逐帧 setBounds 闪） |
-| `STICKY_ACRYLIC=1` | 启动时尝试 `win.setBackgroundMaterial('acrylic')`，成功则渲染层自动改用低 alpha 的玻璃配方 |
+| `STICKY_ACRYLIC=0` | 关掉原生亚克力，强制走 CSS 玻璃兜底（默认开启，非 Win11 自动跳过） |
 | `STICKY_SMOKE=1` | 启动 2.5s 后自动退出，用于回归验证启动链路 |
+| `STICKY_UITEST=1` | 打开设置页，用真实 `sendInputEvent` 点「返回」，回归拖拽区吞点击的问题 |
 | `STICKY_SHOT=目录` | 依次截取展开态与三种收起态 PNG 到该目录，然后退出（用 Electron 自带 capturePage，只截窗口本身） |
+| `STICKY_DESK=文件.png` | 用 `desktopCapturer` 截一张含桌面 DWM 合成（含亚克力）的窗口图，验证真实玻璃 |
 | `STICKY_SELFTEST=1` | 从渲染层走真实 IPC，校验 320×452 / 56×56 / 12×132 几何与 `store:save` 落盘，7 项全 PASS 才退出 |
 | `STICKY_DATA_DIR=目录` | 数据目录改道，便于用演示数据截图或自检，不污染 `%APPDATA%\StickyTodo` |
 
@@ -393,19 +395,20 @@ npm.cmd run dist   # 出免安装 exe（electron-builder portable，产物在 ap
 
 - **窗口类型改成 `toolbar`**：实测 Windows 对普通无边框窗口的最小宽度约 **30px**，`setBounds({width:12})` 会被系统静默抬到 30；换成 `type:'toolbar'`（映射到 Win32 的 `WS_EX_TOOLWINDOW`）后 12px 才能生效。副作用是窗口不进任务栏和 Alt+Tab——对一个桌面浮窗来说正好；
 - **位置记忆**改成"内存 sessionBounds + 可选落盘"：关掉「记住位置」后，本次运行内拖拽仍然生效，只是不写入 `tasks.json`；
-- **浓度默认值**在真实环境用 **88%**（无原生模糊时 60% 会透得像毛玻璃坏掉），接上原生玻璃后可回落；映射公式在 `app.js:applyGlass`；
+- **浓度映射与原生玻璃**：Win11 上默认调 `win.setBackgroundMaterial('acrylic')`（成功后 `nativeGlass=true` 同步给渲染层）；渲染层 `applyGlass` 分两套公式——原生 `0.62 + v×0.26`、兜底 `0.55 + v×0.38`。原生路径的模糊由 DWM 完成，白层只负责提亮与受光；88% 时 alpha≈0.85，深色壁纸下正文对比度仍然够；
+- **设置里的「原生玻璃」开关**：位于「窗口」分组，实时调 `setBackgroundMaterial('acrylic' | 'none')`；Win10 / 远程桌面下开启会失败并自动关回开关 + toast 提示。偏好存在 `settings.nativeGlassOn`，运行时生效状态存在 `settings.nativeGlass`，两者分开，换机器不会互相污染；
 - **收起态拖拽**按 §7.4 用手拖实现（位移 > 3px 才移动，< 5px 视为点击展开），展开态头部保留原生 `drag` region；
 - **边缘条视觉收敛**：12px 宽下原先"5px 进度条 + 三个圆点"远看像滚动条，改成 3px 渐变短线 + 未完成数字常显；悬停只把热区从 12px 撑到 36px，不再切竖排文案（12px 内竖排中文几乎不可读）；
 - **默认标签不占行**：任务的默认标签「今天」不再渲染 meta 行，5 条待办正好一屏，符合 §4 的"一屏 5–7 条"；
 - **导入导出**按约定只保留数据结构和设置页占位按钮（v1.1 接 UI）；
 - **实测截图**：`shots/preview.png`（四形态对比）与 `shots/shot-*.png`（单张），由 `STICKY_SHOT` 从真实 Electron 窗口截取，非设计稿；
-- **自动回归**：`STICKY_SELFTEST=1` 从渲染层调 `window.api` 走完整 IPC，覆盖三形态尺寸、展开还原、保存落盘 7 项断言，当前全部 PASS。
+- **自动回归**：`STICKY_SELFTEST=1` 从渲染层调 `window.api` 走完整 IPC，覆盖三形态尺寸、展开还原、保存落盘 7 项断言，当前全部 PASS；`STICKY_UITEST=1` 用真实鼠标事件回归设置页「返回」按钮（拖拽区吞点击的坑），同样 PASS。
 
 ### 7.7 风险与对策
 
 | 风险 | 影响 | 对策 |
 | --- | --- | --- |
-| 亚克力与透明窗不兼容 | 玻璃变成半透明无模糊 | 三级降级，见 §7.3 |
+| 亚克力与透明窗不兼容 | 玻璃变成半透明无模糊 | 已实测兼容；老系统自动退回 CSS 白卡（0.88–0.96） |
 | 拖拽与点击冲突 | 收起态点不开 | 手拖 + 位移阈值 3px 判定 |
 | 主进程/渲染进程尺寸不同步 | 收起后窗口留白 | 先动画后 `setBounds`，以主进程为准 |
 | 热键被输入法/系统占用 | `Alt+Space` 失效 | 自动退到 `Ctrl+Alt+Space`，托盘菜单始终可开 |

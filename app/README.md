@@ -90,15 +90,27 @@ app/
 ## 已实现 / 未实现
 
 已实现：透明置顶窗口、托盘、全局热键、单实例、三形态切换与几何推导、手拖收起态、
-勾选归档动画、归档撤回、主题色 4 套、浓度滑杆、置顶/任务栏/位置记忆开关、每日备份。
+勾选归档动画、归档撤回、主题色 4 套、浓度滑杆、置顶/位置记忆开关、每日备份、
+Win11 原生亚克力（`setBackgroundMaterial('acrylic')`，不支持时自动退回 CSS 玻璃）。
 
-未实现（按约定留给 v1.1）：导入 / 导出、开机自启、原生亚克力 helper、多语言。
+未实现（按约定留给 v1.1）：导入 / 导出、开机自启、多语言。
+
+## 关于玻璃
+
+- **Win11 22H2+**：窗口创建后调用 `setBackgroundMaterial('acrylic')`，由系统 DWM 做真实模糊，
+  背后的窗口/壁纸会透进来；渲染层把白层降到 62%–88%（浓度滑杆控制），保证任何壁纸下正文可读。
+  设置 →「窗口」里有 **原生玻璃** 开关，可实时关掉退回白卡；Win10 / 远程桌面下会自动关闭并提示。
+- **老系统 / 远程桌面 / `STICKY_ACRYLIC=0`**：自动退回纯 CSS 半透明白卡——此时只能做到
+  "透色"而不是"模糊"（CSS `backdrop-filter` 在透明窗口上取不到桌面内容），观感更接近纸片。
+- 亚克力在窗口**失焦时会被系统压暗一层**（这是 Windows 的行为，不是 bug）；写清单时点一下窗口就恢复。
+
+实机效果（背景是一个浅色测试窗口，玻璃把它的粉/蓝光晕糊开了）：
+
+![原生亚克力效果](../shots/glass-desktop.png)
 
 ## 已知限制
 
-- **玻璃的真相**：CSS `backdrop-filter` 模糊不了窗口后面的桌面。透明窗口下当前走的是"实色贴片"
-  兜底（浓度 55%–93%），远看是玻璃、近看是纸片；`STICKY_ACRYLIC=1` 可试 Win11 原生亚克力，
-  成功时渲染层会自动切到低 alpha 配方。
+- 玻璃依赖 Windows 11 的亚克力材质；Win10 上能跑但没有系统级模糊，只剩半透明白底。
 - 窗口用了 `type:'toolbar'`：这是为了绕开 Windows 对普通窗口约 30px 的最小宽度限制，
   让 12px 边缘条能真的做到 12px；代价是窗口不出现在 Alt+Tab 里（浮窗场景正好）。
 - 全局热键被占用时只做了 `Ctrl+Alt+Space` 兜底，没做用户自定义录制。
@@ -109,13 +121,16 @@ app/
 | --- | --- |
 | `STICKY_SMOKE=1` | 启动 2.5s 后自动退出，回归启动链路 |
 | `STICKY_SELFTEST=1` | 走渲染层真实 IPC，自检三形态几何 + 保存落盘 |
+| `STICKY_UITEST=1` | 打开设置页并用真实鼠标事件点「返回」，回归拖拽区吞点击的坑 |
 | `STICKY_SHOT=目录` | 截展开态和三种收起态 PNG 后退出 |
+| `STICKY_DESK=文件.png` | 截一张含桌面 DWM 合成（含亚克力）的窗口图后退出 |
 | `STICKY_DATA_DIR=目录` | 数据目录改道，避免污染真实数据 |
 | `STICKY_ANIMATE=1` | 窗口尺寸用 180ms 补间（默认瞬时） |
-| `STICKY_ACRYLIC=1` | 尝试 Win11 原生亚克力 |
+| `STICKY_ACRYLIC=0` | 关掉原生亚克力，强制走 CSS 玻璃（默认开启） |
 
 ## 参考与许可
 
 - 窗口骨架、存储与托盘的实现思路来自 [juipper/desk-todo](https://github.com/juipper/desk-todo)（MIT）。
 - `assets/icon.png` 暂用该仓库的占位图标（MIT），正式发布前替换为自己的图标。
-- 亚克力方案参考 [Onederz/trans-todo](https://github.com/Onederz/trans-todo)（MIT），v1 未接入。
+- 亚克力思路参考 [Onederz/trans-todo](https://github.com/Onederz/trans-todo)（MIT）；最终用 Electron
+  自带的 `setBackgroundMaterial` 实现，没有搬它的 C# helper。

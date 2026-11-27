@@ -22,7 +22,8 @@
     glass: 88,
     alwaysOnTop: true,
     showInTaskbar: false,
-    rememberPosition: true
+    rememberPosition: true,
+    nativeGlassOn: true
   };
 
   let S = { tasks: [], archived: [], settings: Object.assign({}, DEFAULTS) };
@@ -73,10 +74,10 @@
   function applyGlass(v) {
     const val = Math.max(0, Math.min(100, Math.round(v)));
     S.settings.glass = val;
-    // 有原生模糊时按设计稿 0.28~0.64；没有原生模糊（透明窗口 + 纯 CSS）必须更实才读得清
+    // 原生亚克力：模糊交给系统，白层保证任何壁纸下正文都可读（透明度仍能看见模糊色块）
     const native = !!view.nativeGlass;
-    const ga = native ? 0.28 + (val / 100) * 0.36 : 0.55 + (val / 100) * 0.38;
-    const gb = Math.max(0.18, ga - 0.12);
+    const ga = native ? 0.62 + (val / 100) * 0.26 : 0.55 + (val / 100) * 0.38;
+    const gb = native ? Math.max(0.56, ga - 0.10) : Math.max(0.18, ga - 0.12);
     const root = document.documentElement.style;
     root.setProperty('--ga', ga.toFixed(3));
     root.setProperty('--gb', gb.toFixed(3));
@@ -415,6 +416,23 @@
         const val = !S.settings[k];
         S.settings[k] = val;
         btn.classList.toggle('on', val);
+
+        // 原生玻璃要即时生效：主进程切换材质，渲染层换 alpha 配方
+        if (k === 'nativeGlassOn') {
+          if (!api || !api.setNativeGlass) return;
+          api.setNativeGlass(val).then((r) => {
+            view.nativeGlass = !!(r && r.nativeGlass);
+            if (val && !(r && r.ok)) {
+              S.settings.nativeGlassOn = false;
+              btn.classList.remove('on');
+              toast('当前系统不支持原生玻璃');
+            }
+            applyGlass(S.settings.glass);
+            persist();
+          }).catch(() => {});
+          return;
+        }
+
         persist();
         if (k === 'rememberPosition') toast(val ? '已开启位置记忆' : '已关闭位置记忆');
       });

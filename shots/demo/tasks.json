@@ -53,17 +53,15 @@
     }
   ],
   "settings": {
-    "mode": "rail",
+    "mode": "pill",
     "theme": "mist",
     "glass": 88,
     "alwaysOnTop": true,
     "showInTaskbar": false,
     "rememberPosition": true,
-    "bounds": {
-      "x": 1088,
-      "y": 72
-    },
-    "collapsed": true,
+    "bounds": null,
+    "collapsed": false,
+    "nativeGlassOn": true,
     "nativeGlass": false
   }
 }

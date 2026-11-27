@@ -15,7 +15,7 @@
 
 const {
   app, BrowserWindow, ipcMain, Tray, Menu, globalShortcut,
-  nativeImage, screen, shell
+  nativeImage, screen, shell, desktopCapturer
 } = require('electron');
 const fs = require('fs');
 const path = require('path');
@@ -52,7 +52,8 @@ const DEFAULTS = {
     rememberPosition: true,
     bounds: null,             // 展开态矩形 {x,y}
     collapsed: false,
-    nativeGlass: false
+    nativeGlassOn: true,      // 用户偏好：是否使用 Win11 原生亚克力
+    nativeGlass: false        // 本次运行实际是否用上
   }
 };
 
@@ -256,6 +257,29 @@ function sendState() {
   }
 }
 
+/* ---------------- 玻璃 ---------------- */
+// 开/关 Win11 原生亚克力；返回本次是否真的用上（不支持的系统返回 false，渲染层退回 CSS 白卡）
+function applyNativeGlass(enabled) {
+  if (!win || win.isDestroyed()) return false;
+  const want = !!enabled && process.platform === 'win32' && process.env.STICKY_ACRYLIC !== '0';
+  let ok = false;
+  if (want) {
+    try {
+      if (typeof win.setBackgroundMaterial === 'function') {
+        win.setBackgroundMaterial('acrylic');
+        ok = true;
+      }
+    } catch (e) {
+      console.warn('[glass] acrylic unavailable:', e && e.message);
+      ok = false;
+    }
+  } else {
+    try { if (typeof win.setBackgroundMaterial === 'function') win.setBackgroundMaterial('none'); } catch (e) { /* ignore */ }
+  }
+  store.settings.nativeGlass = ok;
+  return ok;
+}
+
 /* ---------------- 窗口 ---------------- */
 function createWindow() {
   // 截图模式总是从展开态开始，避免上一轮残留的收起状态
@@ -295,15 +319,13 @@ function createWindow() {
     try { win.setAlwaysOnTop(true, 'floating'); } catch (e) { /* ignore */ }
   }
 
-  // 原生玻璃实验开关：STICKY_ACRYLIC=1 时尝试 Win11 亚克力（未验证兼容性，失败自动忽略）
-  if (process.env.STICKY_ACRYLIC === '1' && process.platform === 'win32') {
-    try {
-      win.setBackgroundMaterial('acrylic');
-      store.settings.nativeGlass = true;
-    } catch (e) {
-      console.warn('[glass] acrylic unavailable:', e && e.message);
-      store.settings.nativeGlass = false;
-    }
+  // Win11 原生亚克力：在 transparent 无边框窗上实测可用；失败自动退回 CSS 玻璃
+  // （STICKY_ACRYLIC=0 可强制关闭；用户也能在设置里关掉）
+  const wantNative = store.settings.nativeGlassOn !== false;
+  const nativeOk = applyNativeGlass(wantNative);
+  if (wantNative && !nativeOk) {
+    console.warn('[glass] fallback to CSS glass');
+    store.settings.nativeGlassOn = false;
   }
 
   // 渲染层写错的报错要能看到
@@ -422,15 +444,6 @@ function createWindow() {
     });
   }
 
-  // 临时排查钩子：STICKY_OPEN_SETTINGS=1 → 启动后自动打开设置页
-  if (process.env.STICKY_OPEN_SETTINGS === '1') {
-    win.webContents.once('did-finish-load', () => {
-      setTimeout(() => {
-        if (win && !win.isDestroyed()) win.webContents.send('app:open-settings');
-      }, 1200);
-    });
-  }
-
   // 开发辅助：STICKY_UITEST=1 → 用真实鼠标事件点设置页「返回」，验证命中与关闭
   if (process.env.STICKY_UITEST === '1') {
     win.webContents.once('did-finish-load', () => {
@@ -456,6 +469,53 @@ function createWindow() {
         isQuitting = true;
         app.quit();
       }, 1500);
+    });
+  }
+
+  // 开发辅助：STICKY_DESK=输出 png → 截一张含桌面合成（含亚克力）的窗口图，用于验证真实玻璃
+  if (process.env.STICKY_DESK) {
+    const deskOut = process.env.STICKY_DESK;
+    win.webContents.once('did-finish-load', () => {
+      setTimeout(async () => {
+        try {
+          try { win.show(); win.focus(); } catch (e) { /* ignore */ }
+          await new Promise((r) => setTimeout(r, 350));
+          const b = win.getBounds();
+          const d = screen.getDisplayMatching(b);
+          const scale = d.scaleFactor;
+          const sources = await desktopCapturer.getSources({
+            types: ['screen'],
+            thumbnailSize: {
+              width: Math.round(d.size.width * scale),
+              height: Math.round(d.size.height * scale)
+            }
+          });
+          const src = sources.find((s) => String(s.display_id) === String(d.id)) || sources[0];
+          const pad = 40;
+          const thumb = src.thumbnail;
+          const size = thumb.getSize();
+          const x = Math.max(0, Math.round((b.x - d.bounds.x) * scale) - pad);
+          const y = Math.max(0, Math.round((b.y - d.bounds.y) * scale) - pad);
+          const w = Math.min(Math.round(b.width * scale) + pad * 2, size.width - x);
+          const h = Math.min(Math.round(b.height * scale) + pad * 2, size.height - y);
+          const img = thumb.crop({ x, y, width: w, height: h });
+          fs.writeFileSync(deskOut, img.toPNG());
+          try {
+            const info = await win.webContents.executeJavaScript(
+              `(() => { const f = document.querySelector('.floater'); const cs = getComputedStyle(f);` +
+              `return JSON.stringify({ bg: cs.backgroundImage, ga: getComputedStyle(document.documentElement).getPropertyValue('--ga').trim(),` +
+              ` bf: cs.backdropFilter, native: !!(document.querySelector('#floater') && document.body.className) }); })()`
+            );
+            console.log('CSSINFO ' + info);
+          } catch (e) { console.warn('[cssinfo]', e && e.message); }
+          console.log('DESK_OK ' + JSON.stringify(b) + ' nativeGlass=' + store.settings.nativeGlass);
+        } catch (err) {
+          console.error('[desk]', err);
+        }
+        flushWrite();
+        isQuitting = true;
+        app.quit();
+      }, 2500);
     });
   }
 
@@ -658,6 +718,16 @@ ipcMain.handle('store:save', (e, payload) => {
 });
 
 ipcMain.handle('win:get-state', () => statePayload());
+
+ipcMain.handle('win:set-native-glass', (e, on) => {
+  const want = !!on;
+  const ok = applyNativeGlass(want);
+  store.settings.nativeGlassOn = ok || !want;
+  if (want && !ok) store.settings.nativeGlassOn = false;
+  scheduleWrite();
+  sendState();
+  return { ok, nativeGlass: !!store.settings.nativeGlass };
+});
 
 ipcMain.handle('win:collapse', (e, payload) => {
   const next = !!(payload && payload.collapsed);
