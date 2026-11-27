@@ -44,8 +44,8 @@
 | `--ink-2` | `#5B6579` | 次级文字 |
 | `--ink-3` | `#8B94A6` | 元信息、占位符 |
 | `--line` | `rgba(43,51,70,.10)` | 分隔线、描边 |
-| 玻璃上层 | 原生亚克力 `rgba(255,255,255, .62–.88)`；退回 CSS 时 `.55–.93` | 由「浓度」滑杆控制；原生路径的模糊与透色由系统 DWM 给 |
-| 玻璃下层 | 上层 alpha − 0.10（原生）/ − 0.12（兜底） | 145° 渐变的下半段 |
+| 玻璃上层 | `rgba(255,255,255, .55–.93)`（纯 CSS） | 由「浓度」滑杆控制；透明窗只能"透色"，不会模糊桌面 |
+| 玻璃下层 | 上层 alpha − 0.12 | 145° 渐变的下半段 |
 | 主题·雾蓝 | `#5B7CFA` | 默认，勾选 / 进度 / 强调 |
 | 主题·樱粉 | `#D9779B` | 备选 |
 | 主题·薄荷 | `#3FA38C` | 备选 |
@@ -337,20 +337,20 @@ new BrowserWindow({
 
 三条路，按顺序试：
 
-1. **Electron 原生材质**：`setBackgroundMaterial('acrylic')`（Win11 22H2+）。**已实测可行**：Electron 45 / Windows 11 上，`transparent: true` 的无边框窗叠加亚克力后，背后的窗口内容被真实模糊且透色（见 `_glasstest/g-acrylic-t.png`、`shots/preview.png` 同款机位）；
+1. **Electron 原生材质**：`setBackgroundMaterial('acrylic')`（Win11 22H2+）。**实测能做真实模糊**，但 `transparent: true` 下材质不跟随 CSS 圆角、系统完全不给圆角，四角会露出直角色块（见下方追加调研）；已在 v0.1.2 从代码中移除；
 2. **原生 helper**：PowerShell + 内联 C# 调 `SetWindowCompositionAttribute`（参考 trans-todo）。① 跑通后**不再需要**；
 3. **设计兜底（老系统）**：不做桌面模糊，把白层提到 **0.88–0.96**，用「实色贴片 + 受光边 + 噪点 + 投影」表达玻璃感。Win10 / 远程桌面下自动落到这一档。
 
-> **结论（v0.1.1 修正）**：① 能跑通，但有一个 Windows 侧无法绕过的代价——**DWM 材质铺满整个矩形窗口，不跟随 CSS 圆角裁切**，四角会露出直角材质的暗角。试过 `win.setShape` 圆角区域（只能裁页面绘制，裁不到 DWM 材质）、`DwmSetWindowAttribute(DWMWCP_ROUND)`（只对窗口边框生效）、外部 Win32 重设 window region，均无效。
+> **结论（v0.1.2 定稿）**：① 能跑通，但有一个 Windows 侧无法绕过的代价——**DWM 材质铺满整个矩形窗口，不跟随 CSS 圆角裁切**，四角会露出直角材质的暗角。试过 `win.setShape` 圆角区域（只能裁页面绘制，裁不到 DWM 材质）、`DwmSetWindowAttribute(DWMWCP_ROUND)`（只对窗口边框生效）、外部 Win32 重设 window region，均无效。
 >
-> 因此 **默认改为 ③ CSS 半透明白卡**（圆角干净），① 作为设置里的「原生玻璃」开关，默认关闭并注明四角代价；② 仍不实现。截图侧由 `body.shot` 渐变底兜底，避免 `capturePage` 的透明像素被当黑块。
+> 因此**最终只保留 ③ 纯 CSS 半透明白卡**（圆角干净），原生亚克力的代码与设置开关已全部移除，仅把调研结论留在此处作为后续实验项。截图侧由 `body.shot` 渐变底兜底，避免 `capturePage` 的透明像素被当黑块。
 >
 > **2026-11-27 追加调研（决定后续路线用的证据）**：
 >
 > - 上游已有同题 issue：electron/electron **#43075**「Acrylic window removes border radius」——`transparent: true` + `setBackgroundMaterial('acrylic')` 丢系统圆角是 confirmed bug；评论里给出的两条路：① `transparent: false` 时圆角保留；② 坚持透明窗就在原生侧自己补圆角（BetterNCM `src/App.cpp` L372-373 的做法，HWND 用 `mainWindow.getNativeWindowHandle()["readInt32LE"]()`）。
 > - 本地实测（320×452、frameless）：不透明窗 + acrylic 时系统给约 **8px** 圆角；CSS radius = 8 四角干净（`shots/glass-corner-ok.png`），radius 12/22 会在系统弧与 CSS 弧之间露出一圈材质月牙（`shots/glass-corner-gap.png`，半径越大越明显）。
 > - 透明窗 + acrylic 时系统完全不圆角（bug 的表现），`setShape` 只能裁页面绘制、裁不到 DWM 材质；`DwmSetWindowAttribute(DWMWCP_ROUND)` 也只作用于窗口边框。
-> - 由此得出三条可行路线：**A. 双窗口**——展开态用不透明亚克力 + 8–10px 圆角（真模糊、四角干净），收起态药丸/圆钮继续走透明 CSS 圆面；**B. 假模糊**——单透明窗 + `desktopCapturer` 截屏 + canvas 裁剪模糊，保住 22px 任意圆角，但要处理截屏权限/性能/隐私；**C. 维持现状**——CSS 玻璃，零风险。选择留给产品决策，不默认改。
+> - 由此得出三条可行路线：**A. 双窗口**——展开态用不透明亚克力 + 8–10px 圆角（真模糊、四角干净），收起态药丸/圆钮继续走透明 CSS 圆面；**B. 假模糊**——单透明窗 + `desktopCapturer` 截屏 + canvas 裁剪模糊，保住 22px 任意圆角，但要处理截屏权限/性能/隐私；**C. 维持现状**——CSS 玻璃，零风险。产品选择 **C**：保持 22px 设计不变，原生玻璃整体移除，后续若要真模糊再从 A/B 里挑。
 
 ### 7.4 **拖拽的坑**
 
@@ -396,11 +396,10 @@ Windows 对"解压目录 rename"的文件锁问题。
 | 变量 | 作用 |
 | --- | --- |
 | `STICKY_ANIMATE=1` | 展开/收起时用 180ms 窗口补间（默认瞬时，避免透明窗逐帧 setBounds 闪） |
-| `STICKY_ACRYLIC=0` | 仅本次关掉原生亚克力，强制走 CSS 玻璃兜底（不改用户偏好） |
 | `STICKY_SMOKE=1` | 启动 2.5s 后自动退出，用于回归验证启动链路 |
 | `STICKY_UITEST=1` | 打开设置页，用真实 `sendInputEvent` 点「返回」，回归拖拽区吞点击的问题 |
 | `STICKY_SHOT=目录` | 依次截取展开态、设置页与三种收起态 PNG 到该目录，然后退出（截图会铺渐变底避免透明像素发黑） |
-| `STICKY_DESK=文件.png` | 用 `desktopCapturer` 截一张含桌面 DWM 合成（含亚克力）的窗口图，验证真实玻璃 |
+| `STICKY_DESK=文件.png` | 用 `desktopCapturer` 截一张含桌面合成的窗口图，检查真实透视观感 |
 | `STICKY_SELFTEST=1` | 从渲染层走真实 IPC，校验 320×452 / 56×56 / 12×132 几何、`store:save` 落盘、导入清洗，8 项全 PASS 才退出 |
 | `STICKY_DATA_DIR=目录` | 数据目录改道，便于用演示数据截图或自检，不污染 `%APPDATA%\StickyTodo` |
 
@@ -408,22 +407,21 @@ Windows 对"解压目录 rename"的文件锁问题。
 
 - **窗口类型改成 `toolbar`**：实测 Windows 对普通无边框窗口的最小宽度约 **30px**，`setBounds({width:12})` 会被系统静默抬到 30；换成 `type:'toolbar'`（映射到 Win32 的 `WS_EX_TOOLWINDOW`）后 12px 才能生效。副作用是窗口不进任务栏和 Alt+Tab——对一个桌面浮窗来说正好；
 - **位置记忆**改成"内存 sessionBounds + 可选落盘"：关掉「记住位置」后，本次运行内拖拽仍然生效，只是不写入 `tasks.json`；
-- **浓度映射与原生玻璃**：默认走 CSS（`0.55 + v×0.38`）；用户开启「原生玻璃」后才调 `win.setBackgroundMaterial('acrylic')`，渲染层切到原生公式 `0.62 + v×0.26`（成功时 `nativeGlass=true` 同步给渲染层）。原生路径的模糊由 DWM 完成，白层只负责提亮与受光；88% 时 alpha≈0.85；
-- **设置里的「原生玻璃」开关**：位于「窗口」分组，默认关闭（因四角露出直角材质，见 §7.3）；实时调 `setBackgroundMaterial('acrylic' | 'none')`，失败自动关回并 toast。偏好存在 `settings.nativeGlassOn`，运行时生效状态存在 `settings.nativeGlass`，两者分开；老数据用 `settings.glassCornersFix` 标记迁移一次，避免升级后仍然开着一启动就有黑角；
+- **玻璃只用 CSS**：`0.55 + v×0.38` 映射浓度（88% → alpha≈0.884），四角由页面自身的 22px 圆角控制；原生亚克力已整体移除（原因见 §7.3），老 store 里的 `nativeGlassOn/nativeGlass/glassCornersFix` 字段在读取时删除，避免升级后残留状态；
 - **截图改为不透明底**：`STICKY_SHOT` 截图前给 `body` 加 `.shot` 渐变底，导出 PNG 不再出现"四角 alpha≈0 的黑色像素"；
 - **收起态拖拽**按 §7.4 用手拖实现（位移 > 3px 才移动，< 5px 视为点击展开），展开态头部保留原生 `drag` region；
 - **边缘条视觉收敛**：12px 宽下原先"5px 进度条 + 三个圆点"远看像滚动条，改成 3px 渐变短线 + 未完成数字常显；悬停只把热区从 12px 撑到 36px，不再切竖排文案（12px 内竖排中文几乎不可读）；
 - **默认标签不占行**：任务的默认标签「今天」不再渲染 meta 行，5 条待办正好一屏，符合 §4 的"一屏 5–7 条"；
 - **导入 / 导出已接 UI**（v0.1.1）：导出 `{ app, kind:'todo-list', version:1, exportedAt, tasks, archived }`；导入按 id 去重合并（同一文件导两次不重复），文本 trim 到 200 字，兼容纯数组 / `{tasks,archived}` / 完整导出三种写法；
-- **实测截图**：`shots/preview.png`（四形态对比）与 `shots/shot-*.png`（单张），由 `STICKY_SHOT` 从真实 Electron 窗口截取，非设计稿；`shots/glass-desktop.png` 是开启原生玻璃后的样子；
+- **实测截图**：`shots/preview.png`（四形态对比）与 `shots/shot-*.png`（单张），由 `STICKY_SHOT` 从真实 Electron 窗口截取，非设计稿；`shots/glass-desktop.png`、`shots/glass-corner-*.png` 是原生玻璃实验的历史证据（功能已移除）；
 - **自动回归**：`STICKY_SELFTEST=1` 从渲染层调 `window.api` 走完整 IPC，覆盖三形态尺寸、展开还原、保存落盘、导入清洗 8 项断言，当前全部 PASS；`STICKY_UITEST=1` 用真实鼠标事件回归设置页「返回」按钮（拖拽区吞点击的坑），同样 PASS。
 
 ### 7.7 风险与对策
 
 | 风险 | 影响 | 对策 |
 | --- | --- | --- |
-| 亚克力与透明窗不兼容 | 玻璃变成半透明无模糊 | 已实测兼容；老系统自动退回 CSS 白卡（0.55–0.93） |
-| 亚克力材质不随圆角裁切 | 四角露出直角暗角（用户实际反馈） | 默认关闭原生玻璃（CSS 白卡圆角干净），设置里可开并注明代价；截图侧加不透明底 |
+| 原生材质不随圆角裁切 | 四角露出直角色块（用户实际反馈） | 已移除原生玻璃代码，统一走 CSS 白卡（22px 圆角干净）；调研保留在 §7.3 |
+| 玻璃只是"透色" | 观感不如真模糊 | 用受光边 + 噪点 + 投影 + 浓度滑杆补足；若将来要真模糊，按 §7.3 的 A/B 路线再评估 |
 | 拖拽与点击冲突 | 收起态点不开 | 手拖 + 位移阈值 3px 判定 |
 | 主进程/渲染进程尺寸不同步 | 收起后窗口留白 | 先动画后 `setBounds`，以主进程为准 |
 | 热键被输入法/系统占用 | `Alt+Space` 失效 | 自动退到 `Ctrl+Alt+Space`，托盘菜单始终可开 |
@@ -465,10 +463,10 @@ Windows 对"解压目录 rename"的文件锁问题。
 
 ## 10. 待确认
 
-1. **收起默认形态**：确认药丸条为默认（其余两个在设置里）；
-2. **玻璃兜底**：如果原生亚克力验证不通过，接受"实色贴片"的降级观感，还是宁可多花半天做原生 helper？
-3. **托盘与关闭行为**：点 × 是"收进托盘"（推荐）还是"退出"？
-4. **热键**：`Alt+Space` 与输入法/其他工具冲突时，用 `Ctrl+Alt+Space` 还是让用户自己录？
+1. **收起默认形态**：已确认药丸条为默认（其余两个在设置里）；
+2. **玻璃方向**：已确认纯 CSS（原生亚克力移除，见 §7.3）；将来若要真模糊，从双窗口 / 截屏假模糊里选；
+3. **托盘与关闭行为**：点 × 是"收进托盘"还是"退出"；
+4. **热键**：`Alt+Space` 与输入法/其他工具冲突时，用 `Ctrl+Alt+Space` 还是让用户自己录。
 
 ---
 

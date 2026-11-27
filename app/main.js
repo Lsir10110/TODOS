@@ -46,15 +46,12 @@ const DEFAULTS = {
   settings: {
     mode: 'pill',
     theme: 'mist',
-    glass: 88,                // 真实环境默认 88%，接上原生玻璃后可降回 60%
+    glass: 88,                // 玻璃浓度：真实环境默认 88%
     alwaysOnTop: true,
     showInTaskbar: false,
     rememberPosition: true,
     bounds: null,             // 展开态矩形 {x,y}
-    collapsed: false,
-    nativeGlassOn: false,     // 用户偏好：是否使用 Win11 原生亚克力（默认关：原生材质不随圆角裁切，会露出方角）
-    nativeGlass: false,       // 本次运行实际是否用上
-    glassCornersFix: 1        // 迁移标记：老版本默认开原生玻璃，升级后重置一次
+    collapsed: false
   }
 };
 
@@ -81,11 +78,10 @@ function readStore() {
     const raw = fs.readFileSync(STORE_FILE, 'utf8');
     const data = JSON.parse(raw);
     const settings = { ...DEFAULTS.settings, ...(data.settings || {}) };
-    // 老版本默认开启原生亚克力；升级后统一关一次，避免四角露出直角残留
-    if (data.settings && data.settings.glassCornersFix !== 1) {
-      settings.nativeGlassOn = false;
-      settings.glassCornersFix = 1;
-    }
+    // v0.1.2 起移除原生亚克力：清掉老 store 里的实验字段，避免残留状态影响判断
+    delete settings.nativeGlassOn;
+    delete settings.nativeGlass;
+    delete settings.glassCornersFix;
     return {
       version: 1,
       tasks: Array.isArray(data.tasks) ? data.tasks : [],
@@ -252,7 +248,6 @@ function statePayload() {
   return {
     collapsed,
     mode,
-    nativeGlass: !!(store && store.settings && store.settings.nativeGlass),
     dataDir: APP_DIR,
     storeFile: STORE_FILE
   };
@@ -262,29 +257,6 @@ function sendState() {
   if (win && !win.isDestroyed()) {
     win.webContents.send('win:state', statePayload());
   }
-}
-
-/* ---------------- 玻璃 ---------------- */
-// 开/关 Win11 原生亚克力；返回本次是否真的用上（不支持的系统返回 false，渲染层退回 CSS 白卡）
-function applyNativeGlass(enabled) {
-  if (!win || win.isDestroyed()) return false;
-  const want = !!enabled && process.platform === 'win32' && process.env.STICKY_ACRYLIC !== '0';
-  let ok = false;
-  if (want) {
-    try {
-      if (typeof win.setBackgroundMaterial === 'function') {
-        win.setBackgroundMaterial('acrylic');
-        ok = true;
-      }
-    } catch (e) {
-      console.warn('[glass] acrylic unavailable:', e && e.message);
-      ok = false;
-    }
-  } else {
-    try { if (typeof win.setBackgroundMaterial === 'function') win.setBackgroundMaterial('none'); } catch (e) { /* ignore */ }
-  }
-  store.settings.nativeGlass = ok;
-  return ok;
 }
 
 /* ---------------- 窗口 ---------------- */
@@ -326,16 +298,8 @@ function createWindow() {
     try { win.setAlwaysOnTop(true, 'floating'); } catch (e) { /* ignore */ }
   }
 
-  // Win11 原生亚克力：在 transparent 无边框窗上实测可用；失败自动退回 CSS 玻璃
-  // （STICKY_ACRYLIC=0 可强制关闭；用户也能在设置里关掉）
-  // 环境变量强制关闭时只影响本次运行，不改用户偏好
-  const envGlassOff = process.env.STICKY_ACRYLIC === '0';
-  const wantNative = store.settings.nativeGlassOn !== false && !envGlassOff;
-  const nativeOk = applyNativeGlass(wantNative);
-  if (wantNative && !nativeOk) {
-    console.warn('[glass] fallback to CSS glass');
-    store.settings.nativeGlassOn = false;
-  }
+  // 玻璃只走 CSS：透明窗 + 半透明白卡（圆角完全由页面控制）。
+  // 原生亚克力已移除：Windows 下材质铺满矩形、不跟随 CSS 圆角，会露出直角色块。
 
   // 渲染层写错的报错要能看到
   win.webContents.on('console-message', (...args) => {
@@ -530,7 +494,7 @@ function createWindow() {
             );
             console.log('CSSINFO ' + info);
           } catch (e) { console.warn('[cssinfo]', e && e.message); }
-          console.log('DESK_OK ' + JSON.stringify(b) + ' nativeGlass=' + store.settings.nativeGlass);
+          console.log('DESK_OK ' + JSON.stringify(b));
         } catch (err) {
           console.error('[desk]', err);
         }
@@ -735,7 +699,6 @@ ipcMain.handle('store:save', (e, payload) => {
   }
   store.settings.mode = mode;
   store.settings.collapsed = collapsed;
-  store.settings.glassCornersFix = 1;
   scheduleWrite();
   return { ok: true };
 });
@@ -831,16 +794,6 @@ ipcMain.handle('list:import', async () => {
 });
 
 ipcMain.handle('win:get-state', () => statePayload());
-
-ipcMain.handle('win:set-native-glass', (e, on) => {
-  const want = !!on;
-  const ok = applyNativeGlass(want);
-  store.settings.nativeGlassOn = ok || !want;
-  if (want && !ok) store.settings.nativeGlassOn = false;
-  scheduleWrite();
-  sendState();
-  return { ok, nativeGlass: !!store.settings.nativeGlass };
-});
 
 ipcMain.handle('win:collapse', (e, payload) => {
   const next = !!(payload && payload.collapsed);

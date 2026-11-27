@@ -22,12 +22,11 @@
     glass: 88,
     alwaysOnTop: true,
     showInTaskbar: false,
-    rememberPosition: true,
-    nativeGlassOn: false,
+    rememberPosition: true
   };
 
   let S = { tasks: [], archived: [], settings: Object.assign({}, DEFAULTS) };
-  let view = { collapsed: false, mode: 'pill', nativeGlass: false, storeFile: '' };
+  let view = { collapsed: false, mode: 'pill', storeFile: '' };
   let booted = false;
 
   /* ---------------- 小工具 ---------------- */
@@ -74,10 +73,9 @@
   function applyGlass(v) {
     const val = Math.max(0, Math.min(100, Math.round(v)));
     S.settings.glass = val;
-    // 原生亚克力：模糊交给系统，白层保证任何壁纸下正文都可读（透明度仍能看见模糊色块）
-    const native = !!view.nativeGlass;
-    const ga = native ? 0.62 + (val / 100) * 0.26 : 0.55 + (val / 100) * 0.38;
-    const gb = native ? Math.max(0.56, ga - 0.10) : Math.max(0.18, ga - 0.12);
+    // 纯 CSS 玻璃：窗口透明，白层负责可读性，圆角由页面自己控制
+    const ga = 0.55 + (val / 100) * 0.38;
+    const gb = Math.max(0.18, ga - 0.12);
     const root = document.documentElement.style;
     root.setProperty('--ga', ga.toFixed(3));
     root.setProperty('--gb', gb.toFixed(3));
@@ -128,10 +126,7 @@
     }
     if (api) {
       api.collapse({ collapsed: next, mode: view.mode }).then((st) => {
-        if (st) {
-          view.nativeGlass = !!st.nativeGlass;
-          applyGlass(S.settings.glass);
-        }
+        if (st) applyGlass(S.settings.glass);
       }).catch(() => {});
     }
   }
@@ -416,23 +411,6 @@
         const val = !S.settings[k];
         S.settings[k] = val;
         btn.classList.toggle('on', val);
-
-        // 原生玻璃要即时生效：主进程切换材质，渲染层换 alpha 配方
-        if (k === 'nativeGlassOn') {
-          if (!api || !api.setNativeGlass) return;
-          api.setNativeGlass(val).then((r) => {
-            view.nativeGlass = !!(r && r.nativeGlass);
-            if (val && !(r && r.ok)) {
-              S.settings.nativeGlassOn = false;
-              btn.classList.remove('on');
-              toast('当前系统不支持原生玻璃');
-            }
-            applyGlass(S.settings.glass);
-            persist();
-          }).catch(() => {});
-          return;
-        }
-
         persist();
         if (k === 'rememberPosition') toast(val ? '已开启位置记忆' : '已关闭位置记忆');
       });
@@ -545,7 +523,6 @@
       const wasCollapsed = view.collapsed;
       view = Object.assign(view, st);
       if (view.mode) S.settings.mode = view.mode;
-      if (view.nativeGlass !== undefined) view.nativeGlass = !!view.nativeGlass;
       document.body.dataset.shape = view.mode || 'pill';
       document.body.classList.toggle('is-collapsed', !!view.collapsed);
       if (view.collapsed !== wasCollapsed) {

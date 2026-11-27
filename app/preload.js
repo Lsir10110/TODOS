@@ -13,7 +13,6 @@ contextBridge.exposeInMainWorld('api', {
   getState: () => ipcRenderer.invoke('win:get-state'),
   collapse: (payload) => ipcRenderer.invoke('win:collapse', payload),
   setMode: (mode) => ipcRenderer.invoke('win:set-mode', mode),
-  setNativeGlass: (on) => ipcRenderer.invoke('win:set-native-glass', on),
   peek: (on) => ipcRenderer.invoke('win:peek', on),
 
   dragStart: (p) => ipcRenderer.send('win:drag-start', p),

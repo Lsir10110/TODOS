@@ -110,30 +110,22 @@ app/
 
 已实现：透明置顶窗口、托盘、全局热键、单实例、三形态切换与几何推导、手拖收起态、
 勾选归档动画、归档撤回、主题色 4 套、浓度滑杆、置顶/位置记忆开关、每日备份、
-清单导入 / 导出（JSON，按 id 去重合并）、Win11 原生亚克力（设置内可开关，不支持时自动退回 CSS 玻璃）。
+清单导入 / 导出（JSON，按 id 去重合并）。
 
-未实现（留给后续）：开机自启、多语言、真正圆角的原生亚克力（见下）。
+未实现（留给后续）：开机自启、多语言、真正能裁圆角的原生玻璃（见文档 §7.3 的调研记录）。
 
 ## 关于玻璃
 
-- **默认：CSS 半透明白卡**。透明窗口上的 `backdrop-filter` 取不到桌面内容，所以是"透色"而不是
-  "模糊"，四角是干净的 22px 圆角——这是目前唯一能把圆角做对的方案。
-- **可选：Win11 原生亚克力**（设置 →「窗口」→ 原生玻璃，默认关闭）。开启后由系统 DWM 做真实模糊，
-  背后的窗口/壁纸会透进来，观感明显更像玻璃。代价：**材质由 DWM 铺满整个矩形窗口，不跟随 CSS 圆角裁切**，
-  所以四角会各露出一小块直角材质的暗角。这是 Windows API 的限制，试过三条路都没绕过：
-  `win.setShape` 圆角区域（只裁页面绘制，裁不到 DWM 材质）、`DwmSetWindowAttribute(DWMWCP_ROUND)`
-  （只对窗口边框生效，圆角半径远小于 22px）、外部 Win32 重设 window region——都会被 DWM 重新覆盖。
-- 亚克力在窗口**失焦时会被系统压暗一层**（这是 Windows 的行为，不是 bug）；写清单时点一下窗口就恢复。
-- 老系统 / 远程桌面下开启会失败并自动关回 CSS 玻璃，同时 toast 提示；`STICKY_ACRYLIC=0` 可强制本次走 CSS。
-
-原生亚克力的实机效果（注意四角的直角材质，这是开启该选项后的已知代价）：
-
-![原生亚克力效果](../shots/glass-desktop.png)
+- 只用 **CSS 半透明白卡**：透明窗口上的 `backdrop-filter` 取不到桌面内容，所以是"透色"而不是
+  "模糊"，但圆角完全由页面控制，22px 的四角是干净的。
+- 曾实现过 Win11 原生亚克力（`setBackgroundMaterial('acrylic')`），实测能做真实模糊，但
+  **材质由 DWM 铺满整个矩形窗口、不跟随 CSS 圆角裁切**，四角会露出直角色块；`setShape`、
+  `DwmSetWindowAttribute(DWMWCP_ROUND)`、重设 window region 都裁不到材质。
+  该功能已从代码中移除，作为后续实验项（调研记录见 [docs/design-v1.md](../docs/design-v1.md) §7.3）。
 
 ## 已知限制
 
-- 玻璃依赖 Windows 11 的亚克力材质；Win10 上开启会失败并退回 CSS 白卡，没有系统级模糊。
-- 原生亚克力开启后四角会露出直角材质（Windows 不允许把 DWM 材质裁成 22px 圆角）；默认关闭。
+- 玻璃是 CSS 贴片，不会模糊桌面；深色壁纸下建议把浓度调高（默认 88%）。
 - 窗口用了 `type:'toolbar'`：这是为了绕开 Windows 对普通窗口约 30px 的最小宽度限制，
   让 12px 边缘条能真的做到 12px；代价是窗口不出现在 Alt+Tab 里（浮窗场景正好）。
 - 全局热键被占用时只做了 `Ctrl+Alt+Space` 兜底，没做用户自定义录制。
@@ -146,14 +138,11 @@ app/
 | `STICKY_SELFTEST=1` | 走渲染层真实 IPC，自检三形态几何 + 保存落盘 |
 | `STICKY_UITEST=1` | 打开设置页并用真实鼠标事件点「返回」，回归拖拽区吞点击的坑 |
 | `STICKY_SHOT=目录` | 截展开态和三种收起态 PNG 后退出（截图会铺渐变底，避免透明 PNG 四角发黑） |
-| `STICKY_DESK=文件.png` | 截一张含桌面 DWM 合成（含亚克力）的窗口图后退出 |
+| `STICKY_DESK=文件.png` | 截一张含桌面 DWM 合成的窗口图后退出 |
 | `STICKY_DATA_DIR=目录` | 数据目录改道，避免污染真实数据 |
 | `STICKY_ANIMATE=1` | 窗口尺寸用 180ms 补间（默认瞬时） |
-| `STICKY_ACRYLIC=0` | 仅本次关掉原生亚克力，强制走 CSS 玻璃（不改用户设置） |
 
 ## 参考与许可
 
 - 窗口骨架、存储与托盘的实现思路来自 [juipper/desk-todo](https://github.com/juipper/desk-todo)（MIT）。
 - `assets/icon.png` 暂用该仓库的占位图标（MIT），正式发布前替换为自己的图标。
-- 亚克力思路参考 [Onederz/trans-todo](https://github.com/Onederz/trans-todo)（MIT）；最终用 Electron
-  自带的 `setBackgroundMaterial` 实现，没有搬它的 C# helper。
