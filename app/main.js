@@ -15,7 +15,7 @@
 
 const {
   app, BrowserWindow, ipcMain, Tray, Menu, globalShortcut,
-  nativeImage, screen, shell, desktopCapturer
+  nativeImage, screen, shell, desktopCapturer, dialog
 } = require('electron');
 const fs = require('fs');
 const path = require('path');
@@ -52,8 +52,9 @@ const DEFAULTS = {
     rememberPosition: true,
     bounds: null,             // 展开态矩形 {x,y}
     collapsed: false,
-    nativeGlassOn: true,      // 用户偏好：是否使用 Win11 原生亚克力
-    nativeGlass: false        // 本次运行实际是否用上
+    nativeGlassOn: false,     // 用户偏好：是否使用 Win11 原生亚克力（默认关：原生材质不随圆角裁切，会露出方角）
+    nativeGlass: false,       // 本次运行实际是否用上
+    glassCornersFix: 1        // 迁移标记：老版本默认开原生玻璃，升级后重置一次
   }
 };
 
@@ -79,11 +80,17 @@ function readStore() {
   try {
     const raw = fs.readFileSync(STORE_FILE, 'utf8');
     const data = JSON.parse(raw);
+    const settings = { ...DEFAULTS.settings, ...(data.settings || {}) };
+    // 老版本默认开启原生亚克力；升级后统一关一次，避免四角露出直角残留
+    if (data.settings && data.settings.glassCornersFix !== 1) {
+      settings.nativeGlassOn = false;
+      settings.glassCornersFix = 1;
+    }
     return {
       version: 1,
       tasks: Array.isArray(data.tasks) ? data.tasks : [],
       archived: Array.isArray(data.archived) ? data.archived : [],
-      settings: { ...DEFAULTS.settings, ...(data.settings || {}) }
+      settings
     };
   } catch (e) {
     // 文件损坏时保留现场，避免覆盖用户数据
@@ -321,7 +328,9 @@ function createWindow() {
 
   // Win11 原生亚克力：在 transparent 无边框窗上实测可用；失败自动退回 CSS 玻璃
   // （STICKY_ACRYLIC=0 可强制关闭；用户也能在设置里关掉）
-  const wantNative = store.settings.nativeGlassOn !== false;
+  // 环境变量强制关闭时只影响本次运行，不改用户偏好
+  const envGlassOff = process.env.STICKY_ACRYLIC === '0';
+  const wantNative = store.settings.nativeGlassOn !== false && !envGlassOff;
   const nativeOk = applyNativeGlass(wantNative);
   if (wantNative && !nativeOk) {
     console.warn('[glass] fallback to CSS glass');
@@ -375,6 +384,9 @@ function createWindow() {
       setTimeout(async () => {
         try {
           fs.mkdirSync(outDir, { recursive: true });
+          // 截图铺一层柔和底，导出的 PNG 不透明，避免看图软件把透明角当黑块
+          await win.webContents.executeJavaScript("document.body.classList.add('shot'); true");
+          await sleep(120);
           await shot('shot-expanded');
           await win.webContents.executeJavaScript("document.getElementById('btnOpenSettings').click(); true");
           await sleep(650);
@@ -432,6 +444,12 @@ function createWindow() {
           check('save-tasks', st.tasks.length === 1 && st.tasks[0].text === '自检任务');
           check('save-archived', st.archived.length === 1);
           check('save-settings', st.settings.theme === 'mint' && st.settings.glass === 70);
+          const san = sanitizeList({
+            tasks: [{ id: 'k1', text: '  两个  空格 ', p: 1 }, { id: 'k1', text: 'dup' }, { text: '' }],
+            archived: [{ text: 'finished' }]
+          });
+          check('import-sanitize',
+            san.tasks.length === 1 && san.tasks[0].text === '两个 空格' && san.tasks[0].p === 1 && san.archived.length === 1);
         } catch (err) {
           check('exception', false, err && err.message);
         }
@@ -713,8 +731,99 @@ ipcMain.handle('store:save', (e, payload) => {
   }
   store.settings.mode = mode;
   store.settings.collapsed = collapsed;
+  store.settings.glassCornersFix = 1;
   scheduleWrite();
   return { ok: true };
+});
+
+/* ---------------- 导入 / 导出 ---------------- */
+function dateStamp() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function cleanText(v) {
+  return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 200);
+}
+
+function cleanId(v) {
+  const s = String(v == null ? '' : v).trim();
+  return s ? s.slice(0, 48) : null;
+}
+
+function sanitizeList(data) {
+  const tasksIn = Array.isArray(data) ? data : (data && Array.isArray(data.tasks) ? data.tasks : []);
+  const archIn = (!Array.isArray(data) && data && Array.isArray(data.archived)) ? data.archived : [];
+  const taskSeen = new Set();
+  const tasks = [];
+  for (const t of tasksIn) {
+    const text = cleanText(t && t.text);
+    if (!text) continue;
+    const key = cleanId(t.id) || (text + '|' + (t.at || 0));
+    if (taskSeen.has(key)) continue;
+    taskSeen.add(key);
+    tasks.push({
+      id: cleanId(t.id) || ('imp-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
+      text,
+      p: t.p ? 1 : 0,
+      at: Number.isFinite(Number(t.at)) ? Number(t.at) : Date.now()
+    });
+  }
+  const archived = [];
+  for (const a of archIn) {
+    const text = cleanText(a && a.text);
+    if (!text) continue;
+    archived.push({
+      id: cleanId(a.id) || ('impa-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
+      text,
+      p: a.p ? 1 : 0,
+      doneAt: Number.isFinite(Number(a.doneAt)) ? Number(a.doneAt) : Date.now()
+    });
+  }
+  return { tasks, archived };
+}
+
+ipcMain.handle('list:export', async () => {
+  try {
+    const payload = {
+      app: 'sticky-todo',
+      kind: 'todo-list',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      tasks: store.tasks,
+      archived: store.archived
+    };
+    const r = await dialog.showSaveDialog(win, {
+      title: '导出清单',
+      defaultPath: path.join(app.getPath('documents'), `便签TODO-${dateStamp()}.json`),
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    });
+    if (r.canceled || !r.filePath) return { ok: false, canceled: true };
+    fs.writeFileSync(r.filePath, JSON.stringify(payload, null, 2), 'utf8');
+    return { ok: true, path: r.filePath, count: store.tasks.length };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+});
+
+ipcMain.handle('list:import', async () => {
+  try {
+    const r = await dialog.showOpenDialog(win, {
+      title: '导入清单',
+      properties: ['openFile'],
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    });
+    if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true };
+    const raw = fs.readFileSync(r.filePaths[0], 'utf8');
+    const data = JSON.parse(raw);
+    const { tasks, archived } = sanitizeList(data);
+    if (!tasks.length && !archived.length) {
+      return { ok: false, error: '文件里没有可识别的任务' };
+    }
+    return { ok: true, tasks, archived, path: r.filePaths[0] };
+  } catch (e) {
+    return { ok: false, error: '不是有效的清单文件：' + String((e && e.message) || e) };
+  }
 });
 
 ipcMain.handle('win:get-state', () => statePayload());

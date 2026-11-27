@@ -23,7 +23,7 @@
     alwaysOnTop: true,
     showInTaskbar: false,
     rememberPosition: true,
-    nativeGlassOn: true
+    nativeGlassOn: false,
   };
 
   let S = { tasks: [], archived: [], settings: Object.assign({}, DEFAULTS) };
@@ -437,6 +437,47 @@
         if (k === 'rememberPosition') toast(val ? '已开启位置记忆' : '已关闭位置记忆');
       });
     });
+
+    // 导出 / 导入
+    const btnExport = $('#btnExport');
+    if (btnExport) {
+      btnExport.addEventListener('click', async () => {
+        if (!api || !api.exportList) return;
+        const r = await api.exportList();
+        if (r && r.ok) toast(`已导出 ${r.count} 条`);
+        else if (r && !r.canceled) toast(r.error || '导出失败');
+      });
+    }
+    const btnImport = $('#btnImport');
+    if (btnImport) {
+      btnImport.addEventListener('click', async () => {
+        if (!api || !api.importList) return;
+        const r = await api.importList();
+        if (!r || !r.ok) {
+          if (r && !r.canceled) toast(r.error || '导入失败');
+          return;
+        }
+        const seen = new Set(S.tasks.map((t) => t.id));
+        let added = 0;
+        (r.tasks || []).forEach((t) => {
+          if (!t || !t.text || seen.has(t.id)) return;
+          seen.add(t.id);
+          S.tasks.push({ id: t.id, text: t.text, p: t.p ? 1 : 0, at: t.at || Date.now() });
+          added += 1;
+        });
+        const archSeen = new Set(S.archived.map((a) => a.id));
+        (r.archived || []).forEach((a) => {
+          if (!a || !a.text || archSeen.has(a.id)) return;
+          archSeen.add(a.id);
+          S.archived.push({ id: a.id, text: a.text, p: a.p ? 1 : 0, doneAt: a.doneAt || Date.now() });
+          added += 1;
+        });
+        if (!added) { toast('没有新增条目（清单里都已存在）'); return; }
+        persist();
+        render();
+        toast(`导入 ${added} 条`);
+      });
+    }
 
     // 键盘
     document.addEventListener('keydown', (e) => {

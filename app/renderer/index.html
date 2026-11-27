@@ -159,8 +159,8 @@
           <button class="sw-track on" data-switch="alwaysOnTop"></button>
         </div>
         <div class="switch-row">
-          <span>原生玻璃<small>Win11 亚克力模糊；关闭退回半透明白卡</small></span>
-          <button class="sw-track on" data-switch="nativeGlassOn"></button>
+          <span>原生玻璃<small>Win11 亚克力模糊；材质不随圆角裁切，四角会露出直角</small></span>
+          <button class="sw-track" data-switch="nativeGlassOn"></button>
         </div>
         <div class="switch-row">
           <span>不进任务栏<small>浮窗定位，用托盘 / ⌥ Space 唤出</small></span>
@@ -180,14 +180,13 @@
       </div>
 
       <div class="sec">
-        <h5>数据 <span class="pill2">v1.1 开放</span></h5>
+        <h5>数据 <span class="pill2">JSON</span></h5>
         <div class="data-row">
-          <button disabled title="第一版先保留接口">导出 JSON</button>
-          <button disabled title="第一版先保留接口">导入 JSON</button>
+          <button id="btnExport">导出 JSON</button>
+          <button id="btnImport">导入 JSON</button>
         </div>
-        <p class="data-note">v1 只做本地单文件持久化：<br>
-          <code id="storePath">%APPDATA%\StickyTodo\tasks.json</code><br>
-          数据结构已按可导入导出设计（设计文档 §7），v1.1 直接接 UI。</p>
+        <p class="data-note">导出全部待办与归档；导入按 id 去重合并，不会覆盖现有清单。<br>
+          <code id="storePath">%APPDATA%\StickyTodo\tasks.json</code></p>
       </div>
     </div>
   </div>

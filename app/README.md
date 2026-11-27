@@ -1,4 +1,4 @@
-# 便签 TODO · StickyTodo v0.1
+# 便签 TODO · StickyTodo v0.1.1
 
 桌面小窗待办：平时收成一小条贴在桌面角落，点一下展开；勾选完成即归档，不再留在列表里。
 A 版玻璃 UI + **药丸条 / 圆钮 / 边缘条** 三种收起形态，可在设置或托盘里切换。
@@ -18,6 +18,9 @@ npm.cmd start
 ```powershell
 npm.cmd run dist     # 产物：app/dist/sticky-todo.exe
 ```
+
+`dist.js` 默认走 npmmirror 镜像，并把打包用的 Electron 指向 `node_modules/electron/dist`，
+所以不会再去 GitHub 下那个 100MB 的 zip；想换目录可以 `npm.cmd run dist -- --config.directories.output=dist-out`。
 
 ## 实机截图
 
@@ -50,7 +53,23 @@ npm.cmd run dist     # 产物：app/dist/sticky-todo.exe
 - 位置：`%APPDATA%\StickyTodo\tasks.json`
 - 原子写：先写 `.tmp` 再 rename；每日首次写入前备份 `backup-YYYY-MM-DD.json`，保留 7 天
 - 文件损坏时会另存 `.corrupt-<时间戳>` 再从空数据启动，不覆盖现场
-- 第一版只做本地持久化；导入 / 导出按设计预留（设置页里是灰色占位按钮），v1.1 接 UI
+- 导入 / 导出：设置 →「数据」→ `导出清单` / `导入清单`；导出是带 `kind: "todo-list"` 的 JSON（含待办 + 归档 + 导出时间），导入按 id 去重合并，不会覆盖现有数据
+
+导出格式：
+
+```json
+{
+  "app": "sticky-todo",
+  "kind": "todo-list",
+  "version": 1,
+  "exportedAt": "2026-11-27T15:00:00.000Z",
+  "tasks":    [{ "id": "…", "text": "整理会议纪要", "p": 1, "tag": "今天", "at": 1732700000000 }],
+  "archived": [{ "id": "…", "text": "回复邮件", "p": 0, "doneAt": 1732690000000 }]
+}
+```
+
+导入兼容三种写法：上面这种完整导出、纯任务数组、或 `{ tasks, archived }`。缺字段会兜底补全，
+文本去首尾空白并截到 200 字，重复 id 直接跳过——所以同一个文件导两次不会出现重复条目。
 
 数据形状：
 
@@ -91,26 +110,30 @@ app/
 
 已实现：透明置顶窗口、托盘、全局热键、单实例、三形态切换与几何推导、手拖收起态、
 勾选归档动画、归档撤回、主题色 4 套、浓度滑杆、置顶/位置记忆开关、每日备份、
-Win11 原生亚克力（`setBackgroundMaterial('acrylic')`，不支持时自动退回 CSS 玻璃）。
+清单导入 / 导出（JSON，按 id 去重合并）、Win11 原生亚克力（设置内可开关，不支持时自动退回 CSS 玻璃）。
 
-未实现（按约定留给 v1.1）：导入 / 导出、开机自启、多语言。
+未实现（留给后续）：开机自启、多语言、真正圆角的原生亚克力（见下）。
 
 ## 关于玻璃
 
-- **Win11 22H2+**：窗口创建后调用 `setBackgroundMaterial('acrylic')`，由系统 DWM 做真实模糊，
-  背后的窗口/壁纸会透进来；渲染层把白层降到 62%–88%（浓度滑杆控制），保证任何壁纸下正文可读。
-  设置 →「窗口」里有 **原生玻璃** 开关，可实时关掉退回白卡；Win10 / 远程桌面下会自动关闭并提示。
-- **老系统 / 远程桌面 / `STICKY_ACRYLIC=0`**：自动退回纯 CSS 半透明白卡——此时只能做到
-  "透色"而不是"模糊"（CSS `backdrop-filter` 在透明窗口上取不到桌面内容），观感更接近纸片。
+- **默认：CSS 半透明白卡**。透明窗口上的 `backdrop-filter` 取不到桌面内容，所以是"透色"而不是
+  "模糊"，四角是干净的 22px 圆角——这是目前唯一能把圆角做对的方案。
+- **可选：Win11 原生亚克力**（设置 →「窗口」→ 原生玻璃，默认关闭）。开启后由系统 DWM 做真实模糊，
+  背后的窗口/壁纸会透进来，观感明显更像玻璃。代价：**材质由 DWM 铺满整个矩形窗口，不跟随 CSS 圆角裁切**，
+  所以四角会各露出一小块直角材质的暗角。这是 Windows API 的限制，试过三条路都没绕过：
+  `win.setShape` 圆角区域（只裁页面绘制，裁不到 DWM 材质）、`DwmSetWindowAttribute(DWMWCP_ROUND)`
+  （只对窗口边框生效，圆角半径远小于 22px）、外部 Win32 重设 window region——都会被 DWM 重新覆盖。
 - 亚克力在窗口**失焦时会被系统压暗一层**（这是 Windows 的行为，不是 bug）；写清单时点一下窗口就恢复。
+- 老系统 / 远程桌面下开启会失败并自动关回 CSS 玻璃，同时 toast 提示；`STICKY_ACRYLIC=0` 可强制本次走 CSS。
 
-实机效果（背景是一个浅色测试窗口，玻璃把它的粉/蓝光晕糊开了）：
+原生亚克力的实机效果（注意四角的直角材质，这是开启该选项后的已知代价）：
 
 ![原生亚克力效果](../shots/glass-desktop.png)
 
 ## 已知限制
 
-- 玻璃依赖 Windows 11 的亚克力材质；Win10 上能跑但没有系统级模糊，只剩半透明白底。
+- 玻璃依赖 Windows 11 的亚克力材质；Win10 上开启会失败并退回 CSS 白卡，没有系统级模糊。
+- 原生亚克力开启后四角会露出直角材质（Windows 不允许把 DWM 材质裁成 22px 圆角）；默认关闭。
 - 窗口用了 `type:'toolbar'`：这是为了绕开 Windows 对普通窗口约 30px 的最小宽度限制，
   让 12px 边缘条能真的做到 12px；代价是窗口不出现在 Alt+Tab 里（浮窗场景正好）。
 - 全局热键被占用时只做了 `Ctrl+Alt+Space` 兜底，没做用户自定义录制。
@@ -122,11 +145,11 @@ Win11 原生亚克力（`setBackgroundMaterial('acrylic')`，不支持时自动�
 | `STICKY_SMOKE=1` | 启动 2.5s 后自动退出，回归启动链路 |
 | `STICKY_SELFTEST=1` | 走渲染层真实 IPC，自检三形态几何 + 保存落盘 |
 | `STICKY_UITEST=1` | 打开设置页并用真实鼠标事件点「返回」，回归拖拽区吞点击的坑 |
-| `STICKY_SHOT=目录` | 截展开态和三种收起态 PNG 后退出 |
+| `STICKY_SHOT=目录` | 截展开态和三种收起态 PNG 后退出（截图会铺渐变底，避免透明 PNG 四角发黑） |
 | `STICKY_DESK=文件.png` | 截一张含桌面 DWM 合成（含亚克力）的窗口图后退出 |
 | `STICKY_DATA_DIR=目录` | 数据目录改道，避免污染真实数据 |
 | `STICKY_ANIMATE=1` | 窗口尺寸用 180ms 补间（默认瞬时） |
-| `STICKY_ACRYLIC=0` | 关掉原生亚克力，强制走 CSS 玻璃（默认开启） |
+| `STICKY_ACRYLIC=0` | 仅本次关掉原生亚克力，强制走 CSS 玻璃（不改用户设置） |
 
 ## 参考与许可
 

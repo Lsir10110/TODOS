@@ -21,8 +21,9 @@
 | 三种收起形态，设置里切换，默认药丸 | 多清单 / 分组 / 标签体系 |
 | 主题色 4 套、玻璃浓度滑杆 | 深色模式（v1.1） |
 | 始终置顶、托盘、`Alt+Space` 显隐 | 本地通知 / 声音提醒 |
-| 本地单文件持久化 + 每日备份 | **导入 / 导出（v1.1，界面与数据结构先留好）** |
-| 设置面板（形态 / 外观 / 窗口 / 数据占位） | 云同步、多端 |
+| 本地单文件持久化 + 每日备份 | 云同步、多端 |
+| **清单导入 / 导出（JSON，v0.1.1 已做）** | 开机自启、多语言 |
+| 设置面板（形态 / 外观 / 窗口 / 数据） | |
 
 ### 1.3 四条设计原则
 
@@ -299,8 +300,8 @@ border-radius: 22px;
 | `version` | 起始 1；升级时按版本号迁移 |
 | `id` | `t_` + 毫秒时间戳，导入时冲突则重新生成 |
 | `order` | 浮动排序预留字段；v1 按数组顺序 |
-| 导入（v1.1） | 校验 `app` / `version` / 数组结构 → 自动备份当前文件 → 覆盖或合并（弹二次确认） |
-| 导出（v1.1） | 原样输出上述结构，追加 `exportedAt` |
+| 导入（v0.1.1 已实现） | 读 JSON（完整导出 / 纯数组 / `{tasks,archived}` 均可）→ 清洗文本、补齐字段 → 按 id 去重合并 → 写入 store |
+| 导出（v0.1.1 已实现） | 输出 `{app,kind:'todo-list',version:1,exportedAt,tasks,archived}`，默认文件名 `便签TODO-YYYY-MM-DD.json` |
 
 **为什么 v1 就把格式定死：** 导入导出只是"读写同一份结构"，先定 schema 就不会在 v1.1 返工；而且用户手动备份 `tasks.json` 也等于导出。
 
@@ -340,7 +341,9 @@ new BrowserWindow({
 2. **原生 helper**：PowerShell + 内联 C# 调 `SetWindowCompositionAttribute`（参考 trans-todo）。① 跑通后**不再需要**；
 3. **设计兜底（老系统）**：不做桌面模糊，把白层提到 **0.88–0.96**，用「实色贴片 + 受光边 + 噪点 + 投影」表达玻璃感。Win10 / 远程桌面下自动落到这一档。
 
-> 结论：v1 默认走 ①（失败自动退 ③，`STICKY_ACRYLIC=0` 可强制关）；② 不实现。白层透明确保值 62%–88%：再低碳色就压不住，深色壁纸下正文对比度不达标。
+> **结论（v0.1.1 修正）**：① 能跑通，但有一个 Windows 侧无法绕过的代价——**DWM 材质铺满整个矩形窗口，不跟随 CSS 圆角裁切**，四角会露出直角材质的暗角。试过 `win.setShape` 圆角区域（只能裁页面绘制，裁不到 DWM 材质）、`DwmSetWindowAttribute(DWMWCP_ROUND)`（只对窗口边框生效）、外部 Win32 重设 window region，均无效。
+>
+> 因此 **默认改为 ③ CSS 半透明白卡**（圆角干净），① 作为设置里的「原生玻璃」开关，默认关闭并注明四角代价；② 仍不实现。截图侧由 `body.shot` 渐变底兜底，避免 `capturePage` 的透明像素被当黑块。
 
 ### 7.4 **拖拽的坑**
 
@@ -361,6 +364,7 @@ app/
 │  ├─ style.css         # tokens、玻璃、三形态显隐与圆角、sheet
 │  └─ app.js            # 状态、渲染、收藏/归档动画、设置联动、拖拽与 peek
 ├─ assets/icon.png      # 托盘图标（暂用 desk-todo 的占位图，MIT）
+├─ scripts/dist.js      # 打包脚本：镜像 + electronDist，跳过 Electron zip 下载
 ├─ package.json
 └─ README.md
 ```
@@ -371,49 +375,55 @@ app/
 cd app
 npm.cmd install    # 首次（PowerShell 下 npm.ps1 可能被执行策略拦截，用 npm.cmd）
 npm.cmd start      # 开发运行
-npm.cmd run dist   # 出免安装 exe（electron-builder portable，产物在 app/dist）
+npm.cmd run dist   # 出免安装 exe（走 scripts/dist.js，产物在 app/dist）
 ```
 
-已验证：`electron-builder --win portable` 在本机成功产出 `app/dist/sticky-todo.exe`（约 105 MB），
-便携版启动自检通过（能正常建窗、写数据、`STICKY_SMOKE` 自动退出）。打包时用
-`ELECTRON_MIRROR` / `ELECTRON_BUILDER_BINARIES_MIRROR` 指向 npmmirror，否则 GitHub 直连容易卡住。
+已验证：`npm.cmd run dist` 在本机成功产出 `app/dist/sticky-todo.exe`（约 105 MB），
+便携版启动自检通过（能正常建窗、写数据、`STICKY_SMOKE` 自动退出）。打包脚本默认把
+`ELECTRON_MIRROR` / `ELECTRON_BUILDER_BINARIES_MIRROR` 指向 npmmirror，并通过 `electronDist`
+直接复用 `node_modules/electron/dist`——既不用从 GitHub 拉 100MB 的 Electron zip，也绕开了
+Windows 对"解压目录 rename"的文件锁问题。
 
 **调试开关**
 
 | 变量 | 作用 |
 | --- | --- |
 | `STICKY_ANIMATE=1` | 展开/收起时用 180ms 窗口补间（默认瞬时，避免透明窗逐帧 setBounds 闪） |
-| `STICKY_ACRYLIC=0` | 关掉原生亚克力，强制走 CSS 玻璃兜底（默认开启，非 Win11 自动跳过） |
+| `STICKY_ACRYLIC=0` | 仅本次关掉原生亚克力，强制走 CSS 玻璃兜底（不改用户偏好） |
 | `STICKY_SMOKE=1` | 启动 2.5s 后自动退出，用于回归验证启动链路 |
 | `STICKY_UITEST=1` | 打开设置页，用真实 `sendInputEvent` 点「返回」，回归拖拽区吞点击的问题 |
-| `STICKY_SHOT=目录` | 依次截取展开态与三种收起态 PNG 到该目录，然后退出（用 Electron 自带 capturePage，只截窗口本身） |
+| `STICKY_SHOT=目录` | 依次截取展开态、设置页与三种收起态 PNG 到该目录，然后退出（截图会铺渐变底避免透明像素发黑） |
 | `STICKY_DESK=文件.png` | 用 `desktopCapturer` 截一张含桌面 DWM 合成（含亚克力）的窗口图，验证真实玻璃 |
-| `STICKY_SELFTEST=1` | 从渲染层走真实 IPC，校验 320×452 / 56×56 / 12×132 几何与 `store:save` 落盘，7 项全 PASS 才退出 |
+| `STICKY_SELFTEST=1` | 从渲染层走真实 IPC，校验 320×452 / 56×56 / 12×132 几何、`store:save` 落盘、导入清洗，8 项全 PASS 才退出 |
 | `STICKY_DATA_DIR=目录` | 数据目录改道，便于用演示数据截图或自检，不污染 `%APPDATA%\StickyTodo` |
 
 ### 7.6 实现要点与设计稿的差异
 
 - **窗口类型改成 `toolbar`**：实测 Windows 对普通无边框窗口的最小宽度约 **30px**，`setBounds({width:12})` 会被系统静默抬到 30；换成 `type:'toolbar'`（映射到 Win32 的 `WS_EX_TOOLWINDOW`）后 12px 才能生效。副作用是窗口不进任务栏和 Alt+Tab——对一个桌面浮窗来说正好；
 - **位置记忆**改成"内存 sessionBounds + 可选落盘"：关掉「记住位置」后，本次运行内拖拽仍然生效，只是不写入 `tasks.json`；
-- **浓度映射与原生玻璃**：Win11 上默认调 `win.setBackgroundMaterial('acrylic')`（成功后 `nativeGlass=true` 同步给渲染层）；渲染层 `applyGlass` 分两套公式——原生 `0.62 + v×0.26`、兜底 `0.55 + v×0.38`。原生路径的模糊由 DWM 完成，白层只负责提亮与受光；88% 时 alpha≈0.85，深色壁纸下正文对比度仍然够；
-- **设置里的「原生玻璃」开关**：位于「窗口」分组，实时调 `setBackgroundMaterial('acrylic' | 'none')`；Win10 / 远程桌面下开启会失败并自动关回开关 + toast 提示。偏好存在 `settings.nativeGlassOn`，运行时生效状态存在 `settings.nativeGlass`，两者分开，换机器不会互相污染；
+- **浓度映射与原生玻璃**：默认走 CSS（`0.55 + v×0.38`）；用户开启「原生玻璃」后才调 `win.setBackgroundMaterial('acrylic')`，渲染层切到原生公式 `0.62 + v×0.26`（成功时 `nativeGlass=true` 同步给渲染层）。原生路径的模糊由 DWM 完成，白层只负责提亮与受光；88% 时 alpha≈0.85；
+- **设置里的「原生玻璃」开关**：位于「窗口」分组，默认关闭（因四角露出直角材质，见 §7.3）；实时调 `setBackgroundMaterial('acrylic' | 'none')`，失败自动关回并 toast。偏好存在 `settings.nativeGlassOn`，运行时生效状态存在 `settings.nativeGlass`，两者分开；老数据用 `settings.glassCornersFix` 标记迁移一次，避免升级后仍然开着一启动就有黑角；
+- **截图改为不透明底**：`STICKY_SHOT` 截图前给 `body` 加 `.shot` 渐变底，导出 PNG 不再出现"四角 alpha≈0 的黑色像素"；
 - **收起态拖拽**按 §7.4 用手拖实现（位移 > 3px 才移动，< 5px 视为点击展开），展开态头部保留原生 `drag` region；
 - **边缘条视觉收敛**：12px 宽下原先"5px 进度条 + 三个圆点"远看像滚动条，改成 3px 渐变短线 + 未完成数字常显；悬停只把热区从 12px 撑到 36px，不再切竖排文案（12px 内竖排中文几乎不可读）；
 - **默认标签不占行**：任务的默认标签「今天」不再渲染 meta 行，5 条待办正好一屏，符合 §4 的"一屏 5–7 条"；
-- **导入导出**按约定只保留数据结构和设置页占位按钮（v1.1 接 UI）；
-- **实测截图**：`shots/preview.png`（四形态对比）与 `shots/shot-*.png`（单张），由 `STICKY_SHOT` 从真实 Electron 窗口截取，非设计稿；
-- **自动回归**：`STICKY_SELFTEST=1` 从渲染层调 `window.api` 走完整 IPC，覆盖三形态尺寸、展开还原、保存落盘 7 项断言，当前全部 PASS；`STICKY_UITEST=1` 用真实鼠标事件回归设置页「返回」按钮（拖拽区吞点击的坑），同样 PASS。
+- **导入 / 导出已接 UI**（v0.1.1）：导出 `{ app, kind:'todo-list', version:1, exportedAt, tasks, archived }`；导入按 id 去重合并（同一文件导两次不重复），文本 trim 到 200 字，兼容纯数组 / `{tasks,archived}` / 完整导出三种写法；
+- **实测截图**：`shots/preview.png`（四形态对比）与 `shots/shot-*.png`（单张），由 `STICKY_SHOT` 从真实 Electron 窗口截取，非设计稿；`shots/glass-desktop.png` 是开启原生玻璃后的样子；
+- **自动回归**：`STICKY_SELFTEST=1` 从渲染层调 `window.api` 走完整 IPC，覆盖三形态尺寸、展开还原、保存落盘、导入清洗 8 项断言，当前全部 PASS；`STICKY_UITEST=1` 用真实鼠标事件回归设置页「返回」按钮（拖拽区吞点击的坑），同样 PASS。
 
 ### 7.7 风险与对策
 
 | 风险 | 影响 | 对策 |
 | --- | --- | --- |
-| 亚克力与透明窗不兼容 | 玻璃变成半透明无模糊 | 已实测兼容；老系统自动退回 CSS 白卡（0.88–0.96） |
+| 亚克力与透明窗不兼容 | 玻璃变成半透明无模糊 | 已实测兼容；老系统自动退回 CSS 白卡（0.55–0.93） |
+| 亚克力材质不随圆角裁切 | 四角露出直角暗角（用户实际反馈） | 默认关闭原生玻璃（CSS 白卡圆角干净），设置里可开并注明代价；截图侧加不透明底 |
 | 拖拽与点击冲突 | 收起态点不开 | 手拖 + 位移阈值 3px 判定 |
 | 主进程/渲染进程尺寸不同步 | 收起后窗口留白 | 先动画后 `setBounds`，以主进程为准 |
 | 热键被输入法/系统占用 | `Alt+Space` 失效 | 自动退到 `Ctrl+Alt+Space`，托盘菜单始终可开 |
 | 高频写入 | 磁盘抖动 | 300ms 防抖 + 退出时强制 flush |
 | Windows 窗口最小宽度 | 12px 边缘条被抬成 30px | 已用 `type:'toolbar'` 解决，见 §7.6 |
+| electron-builder 打包卡 GitHub | 首次打包很慢/失败 | `scripts/dist.js` 默认 npmmirror 镜像，并 `electronDist` 指向本地 `node_modules/electron/dist`，不再下载 Electron zip |
+| 打包时目录被文件锁占用 | `EBUSY/EPERM` 重命名失败 | 换输出目录 + `electronDist` 绕过解压+rename；仍失败时关闭 Defender 实时扫描或稍后重试 |
 | electron-builder 首次打包 | 需从 GitHub 拉 winCodeSign 等二进制 | 失败时设 `ELECTRON_BUILDER_BINARIES_MIRROR` 走镜像 |
 
 ---

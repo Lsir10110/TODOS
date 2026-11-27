@@ -33,6 +33,9 @@ body{
   cursor:default;
 }
 
+/* 截图模式：铺一层柔和底，避免导出 PNG 的透明角被看图软件显示成黑块 */
+body.shot{background:linear-gradient(155deg,#dfe8fa 0%,#e8e3f6 45%,#f7e2ec 100%)}
+
 /* ---------------- 外壳 ---------------- */
 .floater{
   position:absolute;inset:0;

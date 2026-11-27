@@ -59,9 +59,13 @@
     "alwaysOnTop": true,
     "showInTaskbar": false,
     "rememberPosition": true,
-    "bounds": null,
+    "bounds": {
+      "x": 760,
+      "y": 300
+    },
     "collapsed": false,
-    "nativeGlassOn": true,
-    "nativeGlass": false
+    "nativeGlassOn": false,
+    "nativeGlass": false,
+    "glassCornersFix": 1
   }
 }
