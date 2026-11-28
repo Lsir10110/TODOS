@@ -415,7 +415,7 @@ npm.cmd run dist:portable # 绿色单文件 → app/dist/sticky-todo.exe（每�
 | `STICKY_UITEST=1` | 打开设置页，用真实 `sendInputEvent` 点「返回」，回归拖拽区吞点击的问题 |
 | `STICKY_SHOT=目录` | 依次截取展开态、设置页与三种收起态 PNG 到该目录，然后退出（截图会铺渐变底避免透明像素发黑） |
 | `STICKY_DESK=文件.png` | 用 `desktopCapturer` 截一张含桌面合成的窗口图，检查真实透视观感 |
-| `STICKY_SELFTEST=1` | 从渲染层走真实 IPC，校验三形态几何、`store:save` 落盘、导入清洗、目录记忆、热键、开机自启拒绝逻辑、30px 圆角，20 项全 PASS 才退出 |
+| `STICKY_SELFTEST=1` | 从渲染层走真实 IPC，校验三形态几何、`store:save` 落盘、导入清洗、目录记忆、热键、开机自启拒绝逻辑、30px 圆角、收起态面板退场，21 项全 PASS 才退出 |
 | `STICKY_AUTOTEST=1` | 仅打包后：写一次登录项、读回、再撤销，验证开机自启链路后退出 |
 | `STICKY_DATA_DIR=目录` | 数据目录改道，便于用演示数据截图或自检，不污染 `%APPDATA%\StickyTodo` |
 
@@ -437,7 +437,7 @@ npm.cmd run dist:portable # 绿色单文件 → app/dist/sticky-todo.exe（每�
 - **边缘条可拖**：不再固定在屏幕右缘。拖动时渲染层把屏幕坐标发给主进程，主进程按"指针落在屏幕哪一半"决定吸附左/右缘，按 `y` 换算 `railRatio`，上下夹在 `RAIL_MARGIN=16px` 内；跨边时只发一个轻量 `win:rail-side` 事件让 CSS 翻转圆角，松手才落盘；
 - **开机自启（v0.1.6）**：设置开关写 Windows 登录项（`app.setLoginItemSettings`）。便携版每次运行都会解压到临时目录，所以登录项必须用 `PORTABLE_EXECUTABLE_FILE` 里的原始 exe 路径，而不是 `process.execPath`；附加 `--autostart` 参数让启动后静默进托盘、不抢焦点。启动时以系统登录项的实际状态为准回写 settings（用户可能在任务管理器里关过）；开发模式下开关明确拒绝并提示；
 - **全部完成通知（v0.1.6）**：`store:save` 里比较保存前后的待办数量，`>0 → 0` 时发一条 `Notification`；需要 `app.setAppUserModelId('com.local.stickytodo')` 系统才认这条 toast。默认开启，可在设置里关；点击通知会显示并聚焦窗口；
-- **自动回归**：`STICKY_SELFTEST=1` 从渲染层调 `window.api` 走完整 IPC，覆盖三形态尺寸、展开还原、边缘条左右吸附、保存落盘、导入清洗、目录记忆、热键、开机自启在开发模式下的拒绝，共 20 项断言（含 UI 圆角与 `corner-shape` 支持探测），当前全部 PASS；`STICKY_UITEST=1` 用真实鼠标事件回归设置页「返回」按钮与热键录制、开机自启开关，同样 PASS。
+- **自动回归**：`STICKY_SELFTEST=1` 从渲染层调 `window.api` 走完整 IPC，覆盖三形态尺寸、展开还原、边缘条左右吸附、保存落盘、导入清洗、目录记忆、热键、开机自启在开发模式下的拒绝，共 21 项断言（含 UI 圆角、`corner-shape` 支持探测、收起态面板 `visibility:hidden`），当前全部 PASS；`STICKY_UITEST=1` 用真实鼠标事件回归设置页「返回」按钮与热键录制、开机自启开关，同样 PASS。
 
 ### 7.7 风险与对策
 
@@ -494,4 +494,5 @@ npm.cmd run dist:portable # 绿色单文件 → app/dist/sticky-todo.exe（每�
 ---
 
 _原型与文档同步维护：改视觉先改 `designs/v1.html`，定稿后回写本文档 §2。_
+
 

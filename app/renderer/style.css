@@ -79,7 +79,8 @@ body.is-collapsed .floater::after{opacity:.45}
   display:flex;flex-direction:column;
   /* 「内容晚到」：展开时延迟 120ms 淡入；收起时立刻在 100ms 内淡出 */
   opacity:1;
-  transition:opacity .24s ease .12s;
+  visibility:visible;
+  transition:opacity .24s ease .12s, visibility 0s linear 0s;
 }
 
 header{
@@ -223,7 +224,14 @@ footer .ver{font-size:9px;letter-spacing:.1em;color:var(--ink-4)}
    ============================================================ */
 .pill,.orb,.rail{display:none;position:absolute;inset:0;z-index:1}
 
-body.is-collapsed .panel{opacity:0;transition:opacity .1s ease;pointer-events:none}
+body.is-collapsed .panel{
+  opacity:0;
+  /* 必须真正 retired：只靠 opacity/pointer-events 的话，header 的 OS 级拖拽区仍在，
+     圆钮/边缘条会被判成 HTCAPTION，点击变拖窗口。visibility 延迟到淡出结束再隐藏。 */
+  visibility:hidden;
+  transition:opacity .1s ease, visibility 0s linear .1s;
+  pointer-events:none;
+}
 body.is-collapsed .sheet{display:none}
 
 /* 收起形态只做淡入，不做缩放——缩放会把文字一起压扁 */

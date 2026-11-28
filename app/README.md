@@ -1,4 +1,4 @@
-# 便签 TODO · StickyTodo v0.1.5
+﻿# 便签 TODO · StickyTodo v0.1.5
 
 桌面小窗待办：平时收成一小条贴在桌面角落，点一下展开；勾选完成即归档，不再留在列表里。
 A 版玻璃 UI + **药丸条 / 圆钮 / 边缘条** 三种收起形态，可在设置或托盘里切换。
@@ -155,7 +155,7 @@ app/
 | 变量 | 作用 |
 | --- | --- |
 | `STICKY_SMOKE=1` | 启动 2.5s 后自动退出，回归启动链路 |
-| `STICKY_SELFTEST=1` | 走渲染层真实 IPC，自检三形态几何 + 保存落盘 |
+| `STICKY_SELFTEST=1` | 走渲染层真实 IPC，自检三形态几何、命中测试、保存落盘 |
 | `STICKY_UITEST=1` | 打开设置页并用真实鼠标事件点「返回」，回归拖拽区吞点击的坑 |
 | `STICKY_SHOT=目录` | 截展开态和三种收起态 PNG 后退出（截图会铺渐变底，避免透明 PNG 四角发黑） |
 | `STICKY_DESK=文件.png` | 截一张含桌面 DWM 合成的窗口图后退出 |
@@ -167,3 +167,4 @@ app/
 
 - 窗口骨架、存储与托盘的实现思路来自 [juipper/desk-todo](https://github.com/juipper/desk-todo)（MIT）。
 - 图标由 `scripts/make-icons.js` 从内联 SVG 生成（`icon.ico` 多尺寸 + `icon.png` + `tray-*.png`），不依赖外部素材。
+

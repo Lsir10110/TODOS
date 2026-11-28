@@ -551,6 +551,9 @@ function createWindow() {
           await sleep(750);
           b = win.getBounds();
           check('orb-size', b.width === 56 && b.height === 56, JSON.stringify(b));
+          // 收起后面板必须真正从命中测试中退场，否则 header 的 OS 拖拽区会吞掉圆钮/边缘条的点击
+          const panelVis = await run("getComputedStyle(document.querySelector('.panel')).visibility");
+          check('panel-retired-when-collapsed', panelVis === 'hidden', panelVis);
           await run("window.api.setMode('rail')");
           await sleep(750);
           b = win.getBounds();
