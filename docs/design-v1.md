@@ -379,26 +379,31 @@ app/
 │  ├─ index.html        # 展开面板 + 三种收起态 + 设置/归档 sheet，同一 DOM 树
 │  ├─ style.css         # tokens、玻璃、三形态显隐与圆角、sheet
 │  └─ app.js            # 状态、渲染、收藏/归档动画、设置联动、拖拽与 peek
-├─ assets/icon.png      # 托盘图标（暂用 desk-todo 的占位图，MIT）
-├─ scripts/dist.js      # 打包脚本：镜像 + electronDist，跳过 Electron zip 下载
+├─ assets/icon.ico      # 多尺寸图标（make-icons.js 生成）；另有 icon.png / tray-16/32.png
+├─ scripts/dist.js      # 打包脚本：镜像 + electronDist，目标可选 nsis / portable
+├─ scripts/make-icons.js# 图标生成（SVG → ico/png，无第三方依赖）
 ├─ package.json
 └─ README.md
 ```
 
-**运行**
+**运行与打包**
 
 ```powershell
 cd app
-npm.cmd install    # 首次（PowerShell 下 npm.ps1 可能被执行策略拦截，用 npm.cmd）
-npm.cmd start      # 开发运行
-npm.cmd run dist   # 出免安装 exe（走 scripts/dist.js，产物在 app/dist）
+npm.cmd install           # 首次（PowerShell 下 npm.ps1 可能被执行策略拦截，用 npm.cmd）
+npm.cmd start             # 开发运行
+npm.cmd run dist:nsis     # 安装版（推荐）→ app/dist/sticky-todo-setup-0.1.7.exe
+npm.cmd run dist:portable # 绿色单文件 → app/dist/sticky-todo.exe（每次启动自解压，慢）
 ```
 
-已验证：`npm.cmd run dist` 在本机成功产出 `app/dist/sticky-todo.exe`（约 105 MB），
-便携版启动自检通过（能正常建窗、写数据、`STICKY_SMOKE` 自动退出）。打包脚本默认把
-`ELECTRON_MIRROR` / `ELECTRON_BUILDER_BINARIES_MIRROR` 指向 npmmirror，并通过 `electronDist`
-直接复用 `node_modules/electron/dist`——既不用从 GitHub 拉 100MB 的 Electron zip，也绕开了
-Windows 对"解压目录 rename"的文件锁问题。
+**为什么默认发安装版**：同一份代码实测，安装版启动到窗口 0.6–1.5 s；便携单文件要先把
+~106 MB 解压到临时目录，首次 10 s 以上。慢在分发方式，不在 Electron；因此 v0.1.7 起默认
+分发 NSIS 安装包（per-user，无 UAC），绿色版仅作备用。安装版与绿色版的用户数据都在
+`%APPDATA%\StickyTodo`，卸载时默认保留。
+
+打包脚本默认把 `ELECTRON_MIRROR` / `ELECTRON_BUILDER_BINARIES_MIRROR` 指向 npmmirror，并通过
+`electronDist` 复用 `node_modules/electron/dist`——既不用从 GitHub 拉 100MB 的 Electron zip，
+也绕开了 Windows 对"解压目录 rename"的文件锁问题。
 
 **调试开关**
 

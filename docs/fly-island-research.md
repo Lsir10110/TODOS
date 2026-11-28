@@ -188,6 +188,8 @@ A 是纯收益，先做；B 用两天买一个确定答案；C 只有在 B 证�
 
 ## 7. 如果选 A：今天就能做的 Electron 优化
 
+> **已落地（v0.1.7）**：加入 NSIS 安装版并实测。安装后首次启动到窗口 **1,500 ms**，第二次 **564 ms**；同一份代码的便携版仍是 **11,684 ms**。安装包 122 MB（其中 Electron 运行时占大头），默认 per-user 安装、无需 UAC，卸载保留 `%APPDATA%\StickyTodo` 数据。
+
 1. **加 NSIS 安装版**：`electron-builder --win nsis`，作为默认下载；便携版保留为「绿色版（启动慢）」或在 README 注明。
 2. **启动路径**：`show:false` → `ready-to-show` 再显示；首帧前把主题写进 `body` class，避免白闪（Fly Island 的 `initializeDefaults` + 首帧同步主题是同款做法）。
 3. **拖拽节流**：`win:drag-move` 目前每次 pointermove 都 `setBounds`，改为 rAF 合并；边缘条跨边只发一次 `win:rail-side`（已做）。

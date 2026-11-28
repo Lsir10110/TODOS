@@ -7,11 +7,16 @@ Electron + 原生 HTML/CSS/JS，无框架、无网络请求，数据只落在本
 
 ## 快速开始
 
+**用安装版（推荐）**：运行 `app/release/sticky-todo-setup-0.1.7.exe`，装完从开始菜单启动；
+启动到窗口约 **0.6–1.5 s**。绿色版 `sticky-todo.exe` 也能用，但它是自解压单文件，
+**每次启动都要先解出 ~106 MB**，首次启动 10 s 以上——慢是分发方式造成的，不是应用本身。
+
 ```powershell
 cd app
-npm.cmd install      # 首次（PowerShell 下 npm.ps1 可能被执行策略拦截）
-npm.cmd start        # 开发运行
-npm.cmd run dist     # 打免安装 exe → app/dist/sticky-todo.exe
+npm.cmd install         # 首次（PowerShell 下 npm.ps1 可能被执行策略拦截）
+npm.cmd start           # 开发运行
+npm.cmd run dist:nsis   # 打安装包 → app/dist/sticky-todo-setup-0.1.7.exe
+npm.cmd run dist:portable  # 打绿色单文件 → app/dist/sticky-todo.exe（启动慢）
 ```
 
 详细交互、数据格式、调试开关见 [app/README.md](app/README.md)。
@@ -22,7 +27,7 @@ npm.cmd run dist     # 打免安装 exe → app/dist/sticky-todo.exe
 app/             Electron 应用（main.js / preload.js / renderer/）
 designs/         早期四套设计原型（a-glass / b-paper / c-capsule / d-rail / v1.html）
 index.html       设计对比页：四方案 iframe 预览 + 对比表 + 设计规律
-docs/            design-v1.md：v1 方案（尺寸、动效、存储、风险）
+docs/            design-v1.md：v1 方案；fly-island-research.md：Fly Island 调研与 Rust 重写评估
 research/        references.md：同类开源项目调研与设计规律
 shots/           实机截图与预览合成脚本（poster.html / poster.js）
 ```
@@ -36,12 +41,12 @@ shots/           实机截图与预览合成脚本（poster.html / poster.js）
 
 ## 当前状态
 
-- 已完成：透明置顶窗、三形态收起/展开与位置换算、勾选归档动画、归档撤回、托盘、全局热键、主题/浓度、原子写 + 每日备份、**清单导入 / 导出（JSON，按 id 去重合并）**。
+- 已完成：透明置顶窗、三形态收起/展开与位置换算、边缘条上下拖动/跨中线换边、勾选归档动画、归档撤回、托盘、全局热键（可录制、冲突回滚）、主题/浓度、原子写 + 每日备份、清单导入/导出（JSON，按 id 去重合并、记住上次目录）、开机自启（静默进托盘）、全部完成提醒、多尺寸图标与托盘线稿。
 - 玻璃：纯 CSS 半透明白卡（22px 圆角干净）。原生亚克力曾实现，但 Windows 材质不随圆角裁切、四角露直角，已从代码移除，调研结论留在 `docs/design-v1.md` §7.3 作为后续实验项。
-- 后续：自定义图标、热键可配置、开机自启。
+- 后续：多语言、通知增强、原生玻璃实验（详见 `docs/fly-island-research.md`）。
 
 ## 参考与许可
 
 实现思路参考了 [juipper/desk-todo](https://github.com/juipper/desk-todo)（MIT）与
 [Onederz/trans-todo](https://github.com/Onederz/trans-todo)（MIT）；两项目均未直接复制代码。
-`app/assets/icon.png` 暂用 desk-todo 的占位图标，发布前会替换。
+图标由 `app/scripts/make-icons.js` 生成，不再使用第三方占位图。

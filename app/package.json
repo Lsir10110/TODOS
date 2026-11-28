@@ -1,14 +1,16 @@
 {
   "name": "sticky-todo",
   "productName": "便签 TODO",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "桌面便签 TODO：A 版玻璃 UI + 药丸 / 圆钮 / 边缘条 三种可切换收起形态",
   "main": "main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
     "dev": "electron . --enable-logging",
-    "dist": "node scripts/dist.js"
+    "dist": "node scripts/dist.js",
+    "dist:nsis": "node scripts/dist.js nsis",
+    "dist:portable": "node scripts/dist.js portable"
   },
   "build": {
     "appId": "com.local.stickytodo",
@@ -38,6 +40,18 @@
     },
     "portable": {
       "artifactName": "sticky-todo.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "便签 TODO",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "sticky-todo-setup-${version}.exe",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico"
     }
   },
   "devDependencies": {

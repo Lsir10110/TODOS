@@ -13,14 +13,17 @@ npm.cmd install      # 首次（PowerShell 下 npm.ps1 可能被执行策略拦�
 npm.cmd start
 ```
 
-打包免安装 exe：
+打包：
 
 ```powershell
-npm.cmd run dist     # 产物：app/dist/sticky-todo.exe
+npm.cmd run dist:nsis      # 安装版（推荐）→ app/dist/sticky-todo-setup-0.1.7.exe
+npm.cmd run dist:portable  # 绿色单文件 → app/dist/sticky-todo.exe（每次启动自解压，慢）
 ```
 
+安装版从点击到窗口可见约 **0.6–1.5 s**；绿色单文件每次启动要先解出 ~106 MB，首次 10 s 以上。
 `dist.js` 默认走 npmmirror 镜像，并把打包用的 Electron 指向 `node_modules/electron/dist`，
-所以不会再去 GitHub 下那个 100MB 的 zip；想换目录可以 `npm.cmd run dist -- --config.directories.output=dist-out`。
+所以不会再去 GitHub 下那个 100MB 的 zip；想换目录可以
+`node scripts/dist.js nsis --config.directories.output=dist-out`。
 
 ## 实机截图
 
