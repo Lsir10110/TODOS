@@ -241,7 +241,7 @@ function collapsedRect(which) {
   };
 }
 
-function applyBounds(target) {
+function applyBounds(target, opts) {
   if (!win || win.isDestroyed()) return;
   const t = {
     x: Math.round(target.x),
@@ -250,20 +250,32 @@ function applyBounds(target) {
     height: Math.round(target.height)
   };
 
-  // 窗口级补间默认关闭：透明窗口在部分显卡上逐帧 setBounds 会闪。
-  // 需要时用 STICKY_ANIMATE=1 打开（180ms easeOutCubic）。
-  if (!process.env.STICKY_ANIMATE) {
+  // 窗口级补间默认开启：外壳 560/380ms 弹簧，内容由渲染层"先淡出、晚淡入"配合。
+  // 透明窗口在个别显卡上逐帧 setBounds 可能闪，可用 STICKY_ANIMATE=0 关掉。
+  if (process.env.STICKY_ANIMATE === '0') {
+    clearInterval(animTimer);
     win.setBounds(t, false);
     return;
   }
+  const expand = !!(opts && opts.expand);
+  const dur = expand ? 520 : 360;
+  const zeta = expand ? 0.84 : 1.0;   // 展开轻微回弹，收起临界阻尼不晃
+  const omega = expand ? 13 : 17;
   clearInterval(animTimer);
   const from = win.getBounds();
   const t0 = Date.now();
-  const dur = 180;
   animTimer = setInterval(() => {
     if (!win || win.isDestroyed()) { clearInterval(animTimer); return; }
     const k = Math.min(1, (Date.now() - t0) / dur);
-    const e = 1 - Math.pow(1 - k, 3);
+    let e;
+    if (zeta >= 0.999) {
+      e = 1 - Math.exp(-omega * k) * (1 + omega * k);
+    } else {
+      const wd = omega * Math.sqrt(1 - zeta * zeta);
+      const decay = Math.exp(-zeta * omega * k);
+      e = 1 - decay * (Math.cos(wd * k) + (zeta * omega / wd) * Math.sin(wd * k));
+    }
+    e = Math.max(0, Math.min(1.008, e));
     win.setBounds({
       x: Math.round(from.x + (t.x - from.x) * e),
       y: Math.round(from.y + (t.y - from.y) * e),
@@ -528,16 +540,19 @@ function createWindow() {
           const run = (code) => win.webContents.executeJavaScript(code);
           if (win.getBounds().width !== EXPANDED.w) {
             await run("window.api.collapse({collapsed:false})");
-            await sleep(350);
+            await sleep(750);
           }
           let b = win.getBounds();
           check('expanded-size', b.width === 320 && b.height === 452, JSON.stringify(b));
+          const radius = await run("getComputedStyle(document.querySelector('.floater')).borderRadius");
+          const cs = await run("CSS.supports('corner-shape','superellipse(1.6)')");
+          check('css-radius', radius === '30px', radius + ' corner-shape=' + cs);
           await run("window.api.collapse({collapsed:true, mode:'orb'})");
-          await sleep(350);
+          await sleep(750);
           b = win.getBounds();
           check('orb-size', b.width === 56 && b.height === 56, JSON.stringify(b));
           await run("window.api.setMode('rail')");
-          await sleep(350);
+          await sleep(750);
           b = win.getBounds();
           check('rail-size', b.width === 12 && b.height === 132, JSON.stringify(b));
           const wa = screen.getPrimaryDisplay().workArea;
@@ -553,7 +568,7 @@ function createWindow() {
           b = win.getBounds();
           check('rail-right-edge', b.x + b.width === wa.x + wa.width, JSON.stringify(b));
           await run("window.api.collapse({collapsed:false})");
-          await sleep(350);
+          await sleep(750);
           b = win.getBounds();
           check('expand-back', b.width === 320 && b.height === 452, JSON.stringify(b));
           await run("window.api.save({tasks:[{id:'x1',text:'自检任务',p:1}],archived:[{id:'a9',text:'旧事',p:0,doneAt:1}],settings:{mode:'pill',theme:'mint',glass:70}})");
@@ -736,11 +751,11 @@ function setCollapsed(next, nextMode) {
     }
     collapsed = true;
     mode = m;
-    applyBounds(collapsedRect(mode));
+    applyBounds(collapsedRect(mode), { expand: false });
   } else {
     collapsed = false;
     mode = m;
-    applyBounds(expandedRect());
+    applyBounds(expandedRect(), { expand: true });
   }
 
   store.settings.collapsed = collapsed;
@@ -754,7 +769,7 @@ function setMode(nextMode) {
   mode = nextMode;
   store.settings.mode = mode;
   if (collapsed && win && !win.isDestroyed()) {
-    applyBounds(collapsedRect(mode));
+    applyBounds(collapsedRect(mode), { expand: false });
   }
   scheduleWrite();
   sendState();

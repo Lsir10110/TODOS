@@ -1,21 +1,5 @@
 {
   "version": 1,
-  "settings": {
-    "mode": "pill",
-    "theme": "mist",
-    "glass": 88,
-    "alwaysOnTop": true,
-    "showInTaskbar": false,
-    "rememberPosition": true,
-    "bounds": null,
-    "collapsed": false,
-    "railSide": "right",
-    "railRatio": 0.5,
-    "hotkey": "Alt+Space",
-    "lastDialogDir": "",
-    "autostart": false,
-    "notifyAllDone": true
-  },
   "tasks": [
     {
       "id": "t_1795744800000",
@@ -67,5 +51,24 @@
       "p": 0,
       "doneAt": 1795737600000
     }
-  ]
+  ],
+  "settings": {
+    "mode": "pill",
+    "theme": "mist",
+    "glass": 88,
+    "alwaysOnTop": true,
+    "showInTaskbar": false,
+    "rememberPosition": true,
+    "bounds": {
+      "x": 760,
+      "y": 300
+    },
+    "collapsed": true,
+    "railSide": "right",
+    "railRatio": 0.5,
+    "hotkey": "Alt+Space",
+    "lastDialogDir": "",
+    "autostart": false,
+    "notifyAllDone": true
+  }
 }

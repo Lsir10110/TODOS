@@ -1,4 +1,4 @@
-# 桌面便签 TODO · v1 设计方案
+﻿# 桌面便签 TODO · v1 设计方案
 
 > 版本：v1.0（待确认）　日期：2026-11-27
 > 交互原型：`designs/v1.html`（A 版 UI + 药丸 / 圆钮 / 边缘条 三种收起形态）
@@ -68,7 +68,8 @@ box-shadow:
   inset -1px -1px 0 rgba(43,51,70,.06),    /* 下右暗边 */
   0 28px 60px -24px rgba(58,74,110,.42),   /* 带环境色的投影 */
   0 2px 10px rgba(58,74,110,.08);
-border-radius: 22px;
+border-radius: 30px;                /* 连续圆角：1.4R 口径 */
+corner-shape: superellipse(1.6);    /* 不支持的引擎自动回退普通圆角 */
 ```
 
 叠加两层伪元素（缺一层就会"塑料"）：
@@ -96,7 +97,7 @@ border-radius: 22px;
 
 - 行高（任务）：内容高 30–32px + 上下 9px padding；
 - 左右留白：面板 16px、列表 12px、行内 8px；
-- 圆角：卡片 22px、行 11px、按钮 8px、收起态药丸 26px / 圆钮 28px / 边缘条 9px（贴边侧不圆，另一侧 9px）。
+- 圆角：卡片 30px（`corner-shape: superellipse(1.6)` 连续圆角）、行 11px、按钮 8px、收起态药丸 26px / 圆钮 28px / 边缘条 9px（贴边侧不圆，另一侧 9px）。
 
 ---
 
@@ -155,8 +156,8 @@ const top = clamp(wa.y + ratio * wa.height - 66, wa.y + M, wa.y + wa.height - 13
 
 | 动作 | 时长 / 曲线 | 说明 |
 | --- | --- | --- |
-| 展开 / 收起 / 换形态 | 420ms `cubic-bezier(.22,1,.36,1)` | 位移 + 变形一体 |
-| 面板淡入淡出 | 220ms ease | 与形变错开 100ms |
+| 展开 / 收起 / 换形态 | 外壳 520ms 弹簧（ζ=0.84）/ 收起 360ms 临界阻尼 | 只动外壳尺寸圆角，内容不缩放；外壳动画由主进程逐帧 `setBounds` |
+| 面板淡入淡出 | 收起 100ms 淡出；展开延迟 120ms 后 240ms 淡入 | "内容晚到"：先看到外壳，再看到文字 |
 | 勾选 | 0–300ms 画勾 + 划线 | 圆点填充、文字加删除线 |
 | 行塌陷 | 300–560ms | 行高 → 0、淡出，随后重新渲染 |
 | 归档 / 设置面板 | 420ms `cubic-bezier(.22,1,.36,1)` | 从底部整页推入 |
@@ -409,12 +410,12 @@ npm.cmd run dist:portable # 绿色单文件 → app/dist/sticky-todo.exe（每�
 
 | 变量 | 作用 |
 | --- | --- |
-| `STICKY_ANIMATE=1` | 展开/收起时用 180ms 窗口补间（默认瞬时，避免透明窗逐帧 setBounds 闪） |
+| `STICKY_ANIMATE=0` | 关闭窗口弹簧补间。默认开启（520/360ms）；透明窗在个别显卡上逐帧 `setBounds` 会闪时可关 |
 | `STICKY_SMOKE=1` | 启动 2.5s 后自动退出，用于回归验证启动链路 |
 | `STICKY_UITEST=1` | 打开设置页，用真实 `sendInputEvent` 点「返回」，回归拖拽区吞点击的问题 |
 | `STICKY_SHOT=目录` | 依次截取展开态、设置页与三种收起态 PNG 到该目录，然后退出（截图会铺渐变底避免透明像素发黑） |
 | `STICKY_DESK=文件.png` | 用 `desktopCapturer` 截一张含桌面合成的窗口图，检查真实透视观感 |
-| `STICKY_SELFTEST=1` | 从渲染层走真实 IPC，校验三形态几何、`store:save` 落盘、导入清洗、目录记忆、热键、开机自启拒绝逻辑，19 项全 PASS 才退出 |
+| `STICKY_SELFTEST=1` | 从渲染层走真实 IPC，校验三形态几何、`store:save` 落盘、导入清洗、目录记忆、热键、开机自启拒绝逻辑、30px 圆角，20 项全 PASS 才退出 |
 | `STICKY_AUTOTEST=1` | 仅打包后：写一次登录项、读回、再撤销，验证开机自启链路后退出 |
 | `STICKY_DATA_DIR=目录` | 数据目录改道，便于用演示数据截图或自检，不污染 `%APPDATA%\StickyTodo` |
 
@@ -422,7 +423,8 @@ npm.cmd run dist:portable # 绿色单文件 → app/dist/sticky-todo.exe（每�
 
 - **窗口类型改成 `toolbar`**：实测 Windows 对普通无边框窗口的最小宽度约 **30px**，`setBounds({width:12})` 会被系统静默抬到 30；换成 `type:'toolbar'`（映射到 Win32 的 `WS_EX_TOOLWINDOW`）后 12px 才能生效。副作用是窗口不进任务栏和 Alt+Tab——对一个桌面浮窗来说正好；
 - **位置记忆**改成"内存 sessionBounds + 可选落盘"：关掉「记住位置」后，本次运行内拖拽仍然生效，只是不写入 `tasks.json`；
-- **玻璃只用 CSS**：`0.55 + v×0.38` 映射浓度（88% → alpha≈0.884），四角由页面自身的 22px 圆角控制；原生亚克力已整体移除（原因见 §7.3），老 store 里的 `nativeGlassOn/nativeGlass/glassCornersFix` 字段在读取时删除，避免升级后残留状态；
+- **玻璃只用 CSS**：`0.55 + v×0.38` 映射浓度（88% → alpha≈0.884），四角由页面自身的 30px 连续圆角控制；原生亚克力已整体移除（原因见 §7.3），老 store 里的 `nativeGlassOn/nativeGlass/glassCornersFix` 字段在读取时删除，避免升级后残留状态；
+- **A + C 落地（v0.1.8）**：外壳动效改主进程阻尼弹簧——展开 520ms（ζ=0.84，轻回弹）、收起 360ms（ζ=1.0，不晃），每 16ms `setBounds`；面板改为纯透明度过渡（收起 100ms 淡出、展开延迟 120ms 后 240ms 淡入），彻底去掉原来的整体缩放动画，文字不再被压扁。卡片圆角 22→30px 并加 `corner-shape:superellipse(1.6)` 连续圆角（渲染层探测到支持才生效，不支持回退普通圆角），新增 `--ink-4` 四级文字色统一占位/装饰；
 - **截图改为不透明底**：`STICKY_SHOT` 截图前给 `body` 加 `.shot` 渐变底，导出 PNG 不再出现"四角 alpha≈0 的黑色像素"；
 - **收起态拖拽**按 §7.4 用手拖实现（位移 > 3px 才移动，< 5px 视为点击展开），展开态头部保留原生 `drag` region；
 - **边缘条视觉收敛**：12px 宽下原先"5px 进度条 + 三个圆点"远看像滚动条，改成 3px 渐变短线 + 未完成数字常显；悬停只把热区从 12px 撑到 36px，不再切竖排文案（12px 内竖排中文几乎不可读）；
@@ -435,13 +437,13 @@ npm.cmd run dist:portable # 绿色单文件 → app/dist/sticky-todo.exe（每�
 - **边缘条可拖**：不再固定在屏幕右缘。拖动时渲染层把屏幕坐标发给主进程，主进程按"指针落在屏幕哪一半"决定吸附左/右缘，按 `y` 换算 `railRatio`，上下夹在 `RAIL_MARGIN=16px` 内；跨边时只发一个轻量 `win:rail-side` 事件让 CSS 翻转圆角，松手才落盘；
 - **开机自启（v0.1.6）**：设置开关写 Windows 登录项（`app.setLoginItemSettings`）。便携版每次运行都会解压到临时目录，所以登录项必须用 `PORTABLE_EXECUTABLE_FILE` 里的原始 exe 路径，而不是 `process.execPath`；附加 `--autostart` 参数让启动后静默进托盘、不抢焦点。启动时以系统登录项的实际状态为准回写 settings（用户可能在任务管理器里关过）；开发模式下开关明确拒绝并提示；
 - **全部完成通知（v0.1.6）**：`store:save` 里比较保存前后的待办数量，`>0 → 0` 时发一条 `Notification`；需要 `app.setAppUserModelId('com.local.stickytodo')` 系统才认这条 toast。默认开启，可在设置里关；点击通知会显示并聚焦窗口；
-- **自动回归**：`STICKY_SELFTEST=1` 从渲染层调 `window.api` 走完整 IPC，覆盖三形态尺寸、展开还原、边缘条左右吸附、保存落盘、导入清洗、目录记忆、热键、开机自启在开发模式下的拒绝，共 19 项断言，当前全部 PASS；`STICKY_UITEST=1` 用真实鼠标事件回归设置页「返回」按钮与热键录制、开机自启开关，同样 PASS。
+- **自动回归**：`STICKY_SELFTEST=1` 从渲染层调 `window.api` 走完整 IPC，覆盖三形态尺寸、展开还原、边缘条左右吸附、保存落盘、导入清洗、目录记忆、热键、开机自启在开发模式下的拒绝，共 20 项断言（含 UI 圆角与 `corner-shape` 支持探测），当前全部 PASS；`STICKY_UITEST=1` 用真实鼠标事件回归设置页「返回」按钮与热键录制、开机自启开关，同样 PASS。
 
 ### 7.7 风险与对策
 
 | 风险 | 影响 | 对策 |
 | --- | --- | --- |
-| 原生材质不随圆角裁切 | 四角露出直角色块（用户实际反馈） | 已移除原生玻璃代码，统一走 CSS 白卡（22px 圆角干净）；调研保留在 §7.3 |
+| 原生材质不随圆角裁切 | 四角露出直角色块（用户实际反馈） | 已移除原生玻璃代码，统一走 CSS 白卡（30px 连续圆角干净）；调研保留在 §7.3 |
 | 玻璃只是"透色" | 观感不如真模糊 | 用受光边 + 噪点 + 投影 + 浓度滑杆补足；若将来要真模糊，按 §7.3 的 A/B 路线再评估 |
 | 拖拽与点击冲突 | 收起态点不开 | 手拖 + 位移阈值 3px 判定 |
 | 主进程/渲染进程尺寸不同步 | 收起后窗口留白 | 先动画后 `setBounds`，以主进程为准 |
@@ -492,3 +494,4 @@ npm.cmd run dist:portable # 绿色单文件 → app/dist/sticky-todo.exe（每�
 ---
 
 _原型与文档同步维护：改视觉先改 `designs/v1.html`，定稿后回写本文档 §2。_
+

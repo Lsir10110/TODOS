@@ -8,6 +8,7 @@
   --ink:#2b3346;
   --ink-2:#5b6579;
   --ink-3:#8b94a6;
+  --ink-4:#b7bfcc;       /* 占位、禁用、装饰图标 */
   --accent:#5b7cfa;
   --accent-soft:rgba(91,124,250,.12);
   --line:rgba(43,51,70,.10);
@@ -16,7 +17,10 @@
   --ga:.88;              /* 顶部 alpha（JS 按浓度写入） */
   --gb:.76;              /* 底部 alpha */
 
-  --radius:22px;
+  --radius:30px;         /* 连续圆角：1.4R 口径 */
+  --radius-pill:26px;
+  --radius-orb:28px;
+  --radius-rail:9px;
   --dur:.42s;
   --ease:cubic-bezier(.22,1,.36,1);
 }
@@ -40,6 +44,7 @@ body.shot{background:linear-gradient(155deg,#dfe8fa 0%,#e8e3f6 45%,#f7e2ec 100%)
 .floater{
   position:absolute;inset:0;
   border-radius:var(--radius);
+  corner-shape:superellipse(1.6);   /* 连续圆角；不支持时自动回退普通圆角 */
   isolation:isolate;
   overflow:hidden;
   background:linear-gradient(145deg,rgba(var(--gt),var(--ga)) 0%,rgba(var(--gt),var(--gb)) 100%);
@@ -51,7 +56,7 @@ body.shot{background:linear-gradient(155deg,#dfe8fa 0%,#e8e3f6 45%,#f7e2ec 100%)
     inset -1px -1px 0 rgba(43,51,70,.06),
     0 28px 60px -24px rgba(58,74,110,.42),
     0 2px 10px rgba(58,74,110,.08);
-  transition:border-radius .18s ease;
+  transition:border-radius .32s var(--ease);
 }
 
 /* 噪点 */
@@ -72,6 +77,9 @@ body.is-collapsed .floater::after{opacity:.45}
 .panel{
   position:absolute;inset:0;z-index:1;
   display:flex;flex-direction:column;
+  /* 「内容晚到」：展开时延迟 120ms 淡入；收起时立刻在 100ms 内淡出 */
+  opacity:1;
+  transition:opacity .24s ease .12s;
 }
 
 header{
@@ -194,7 +202,7 @@ header{
   font:inherit;font-size:12.5px;color:var(--ink);padding:5px 2px;
   user-select:text;-webkit-user-select:text;
 }
-.composer input::placeholder{color:var(--ink-3)}
+.composer input::placeholder{color:var(--ink-4)}
 .composer .enter{
   font-size:10px;color:var(--ink-3);border:1px solid var(--line);border-radius:5px;
   padding:2px 5px;background:rgba(255,255,255,.5);opacity:0;transition:.2s;
@@ -208,23 +216,21 @@ footer button{
 }
 footer button:hover{background:rgba(255,255,255,.6);color:var(--ink-2)}
 footer .sp{flex:1}
-footer .ver{font-size:9px;letter-spacing:.1em;color:rgba(43,51,70,.28)}
+footer .ver{font-size:9px;letter-spacing:.1em;color:var(--ink-4)}
 
 /* ============================================================
    收起形态
    ============================================================ */
 .pill,.orb,.rail{display:none;position:absolute;inset:0;z-index:1}
 
-body.is-collapsed .panel{display:none}
+body.is-collapsed .panel{opacity:0;transition:opacity .1s ease;pointer-events:none}
 body.is-collapsed .sheet{display:none}
 
-/* 窗口尺寸是瞬时切换的，用 200ms 的缩放淡入把这次跳变糊过去 */
-@keyframes popIn{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:scale(1)}}
-@keyframes panelIn{from{opacity:0;transform:scale(.988)}to{opacity:1;transform:scale(1)}}
+/* 收起形态只做淡入，不做缩放——缩放会把文字一起压扁 */
+@keyframes shapeIn{from{opacity:0}to{opacity:1}}
 body.is-collapsed[data-shape="pill"] .pill,
 body.is-collapsed[data-shape="orb"] .orb,
-body.is-collapsed[data-shape="rail"] .rail{animation:popIn .2s var(--ease)}
-body:not(.is-collapsed) .panel{animation:panelIn .26s var(--ease)}
+body.is-collapsed[data-shape="rail"] .rail{animation:shapeIn .18s var(--ease)}
 .floater{transition:border-radius .28s var(--ease)}
 
 /* --- 药丸条 --- */
@@ -233,7 +239,7 @@ body:not(.is-collapsed) .panel{animation:panelIn .26s var(--ease)}
   cursor:grab;
 }
 body.is-collapsed[data-shape="pill"] .pill{display:flex}
-body.is-collapsed[data-shape="pill"] .floater{border-radius:26px}
+body.is-collapsed[data-shape="pill"] .floater{border-radius:var(--radius-pill)}
 
 .pill .ring{position:relative;width:30px;height:30px;flex:none}
 .pill .ring svg{transform:rotate(-90deg)}
@@ -258,7 +264,7 @@ body.is-collapsed[data-shape="pill"] .floater{border-radius:26px}
   cursor:grab;
 }
 body.is-collapsed[data-shape="orb"] .orb{display:grid}
-body.is-collapsed[data-shape="orb"] .floater{border-radius:28px}
+body.is-collapsed[data-shape="orb"] .floater{border-radius:var(--radius-orb)}
 
 .orb .ring{position:absolute;inset:0;pointer-events:none}
 .orb .ring svg{display:block;transform:rotate(-90deg)}
@@ -279,9 +285,9 @@ body.urgent .orb .dot{display:block}
   background:linear-gradient(180deg,rgba(var(--gt),.2),rgba(var(--gt),.05));
 }
 body.is-collapsed[data-shape="rail"] .rail{display:flex}
-body.is-collapsed[data-shape="rail"] .floater{border-radius:9px 0 0 9px}
+body.is-collapsed[data-shape="rail"] .floater{border-radius:var(--radius-rail) 0 0 var(--radius-rail)}
 /* 拖到屏幕左缘时，圆角翻到右侧 */
-body[data-rail="left"].is-collapsed[data-shape="rail"] .floater{border-radius:0 9px 9px 0}
+body[data-rail="left"].is-collapsed[data-shape="rail"] .floater{border-radius:0 var(--radius-rail) var(--radius-rail) 0}
 
 .rail .mark{
   width:3px;height:18px;border-radius:2px;flex:none;
