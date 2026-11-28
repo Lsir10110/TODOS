@@ -22,11 +22,12 @@
     glass: 88,
     alwaysOnTop: true,
     showInTaskbar: false,
-    rememberPosition: true
+    rememberPosition: true,
+    hotkey: 'Alt+Space'
   };
 
   let S = { tasks: [], archived: [], settings: Object.assign({}, DEFAULTS) };
-  let view = { collapsed: false, mode: 'pill', storeFile: '' };
+  let view = { collapsed: false, mode: 'pill', storeFile: '', hotkey: 'Alt+Space', hotkeyOk: true };
   let booted = false;
 
   /* ---------------- 小工具 ---------------- */
@@ -94,6 +95,7 @@
       b.classList.toggle('on', !!S.settings[k]);
     });
     document.body.dataset.shape = S.settings.mode;
+    renderHotkey();
   }
 
   function buildSwatches() {
@@ -265,6 +267,7 @@
     if (el) el.classList.add('open');
   }
   function closeSheets() {
+    stopHotkeyRecording();
     $$('.sheet.open').forEach((s) => s.classList.remove('open'));
   }
 
@@ -437,6 +440,98 @@
     });
   }
 
+  /* ---------------- 全局热键录制 ---------------- */
+  const hotkeyState = { recording: false, handler: null };
+
+  function prettyAccel(accel) {
+    return String(accel || '')
+      .split('+')
+      .map((s) => (s === 'Control' ? 'Ctrl' : s === 'Super' ? 'Win' : s))
+      .join(' + ');
+  }
+
+  function renderHotkey() {
+    const text = $('#hotkeyText');
+    const hint = $('#hotkeyHint');
+    if (!text) return;
+    if (!hotkeyState.recording) text.textContent = prettyAccel(view.hotkey || S.settings.hotkey || 'Alt+Space');
+    if (hint) {
+      const bad = view.hotkeyOk === false;
+      hint.hidden = !bad;
+      if (bad) hint.textContent = '当前组合键注册失败（可能被系统或其它应用占用），已退回 Control + Alt + Space；请换一个组合。';
+    }
+  }
+
+  function keyFromEvent(e) {
+    const code = e.code || '';
+    let m;
+    if ((m = /^Key([A-Z])$/.exec(code))) return m[1];
+    if ((m = /^Digit([0-9])$/.exec(code))) return m[1];
+    if ((m = /^F([1-9]|1[0-9]|2[0-4])$/.exec(code))) return code;
+    const map = {
+      Space: 'Space', Tab: 'Tab', Enter: 'Enter', Backspace: 'Backspace', Delete: 'Delete',
+      Insert: 'Insert', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown',
+      ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right'
+    };
+    return map[code] || '';
+  }
+
+  function stopHotkeyRecording() {
+    if (!hotkeyState.recording) return;
+    hotkeyState.recording = false;
+    const btn = $('#btnHotkey');
+    if (btn) btn.classList.remove('recording');
+    if (hotkeyState.handler) window.removeEventListener('keydown', hotkeyState.handler, true);
+    hotkeyState.handler = null;
+    renderHotkey();
+  }
+
+  async function finishHotkeyRecording(accel) {
+    stopHotkeyRecording();
+    if (!api || !api.setHotkey) return;
+    const r = await api.setHotkey(accel);
+    if (r) {
+      if (r.hotkey) { view.hotkey = r.hotkey; S.settings.hotkey = r.hotkey; }
+      view.hotkeyOk = r.hotkeyOk !== false;
+    }
+    renderHotkey();
+    if (r && r.ok) toast(`快捷键已改为 ${prettyAccel(r.hotkey)}`);
+    else toast((r && r.error) || '设置快捷键失败');
+  }
+
+  function startHotkeyRecording() {
+    if (hotkeyState.recording || !api) return;
+    hotkeyState.recording = true;
+    const btn = $('#btnHotkey');
+    const text = $('#hotkeyText');
+    if (btn) btn.classList.add('recording');
+    if (text) text.textContent = '按下新的组合键…';
+    hotkeyState.handler = (e) => {
+      if (e.repeat) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        stopHotkeyRecording();
+        toast('已取消');
+        return;
+      }
+      if (['Control', 'Shift', 'Alt', 'Meta'].indexOf(e.key) >= 0) return; // 还在按修饰键
+      e.preventDefault();
+      e.stopPropagation();
+      const key = keyFromEvent(e);
+      if (!key) { toast('这个键不支持，换字母 / 数字 / F1–F24'); return; }
+      const mods = [];
+      if (e.ctrlKey) mods.push('Control');
+      if (e.altKey) mods.push('Alt');
+      if (e.shiftKey) mods.push('Shift');
+      if (e.metaKey) mods.push('Super');
+      const isFn = /^F([1-9]|1[0-9]|2[0-4])$/.test(key);
+      if (!mods.length && !isFn) { toast('至少加一个 Ctrl / Alt / Shift'); return; }
+      finishHotkeyRecording(mods.concat(key).join('+'));
+    };
+    window.addEventListener('keydown', hotkeyState.handler, true);
+  }
+
   /* ---------------- 事件 ---------------- */
   function bind() {
     $('#btnCollapse').addEventListener('click', collapse);
@@ -473,6 +568,10 @@
         if (k === 'rememberPosition') toast(val ? '已开启位置记忆' : '已关闭位置记忆');
       });
     });
+
+    // 全局热键：点一下进入录制，按组合键保存，Esc 取消
+    const btnHotkey = $('#btnHotkey');
+    if (btnHotkey) btnHotkey.addEventListener('click', startHotkeyRecording);
 
     // 导出 / 导入
     const btnExport = $('#btnExport');

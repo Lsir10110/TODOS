@@ -425,6 +425,21 @@ kbd{
   padding:1px 5px;background:#fff;color:var(--ink-2);
 }
 
+/* 全局热键录制 */
+.hotkey{
+  font:inherit;background:transparent;border:1px solid transparent;border-radius:7px;
+  padding:1px 4px;margin:-2px -4px -2px 0;display:flex;align-items:center;gap:3px;
+  cursor:pointer;transition:background .16s ease,border-color .16s ease;
+}
+.hotkey:hover{background:rgba(255,255,255,.7);border-color:rgba(43,51,70,.10)}
+.hotkey.recording{background:var(--accent-soft);border-color:rgba(91,124,250,.35)}
+.hotkey.recording kbd{border-color:rgba(91,124,250,.4);color:var(--accent)}
+.hotkey-hint{
+  margin:2px 0 0;font-size:9.5px;line-height:1.5;color:#B98537;
+  background:rgba(185,133,55,.10);border-radius:6px;padding:4px 7px;
+}
+.hotkey-hint[hidden]{display:none}
+
 /* 数据区：导入 / 导出 */
 .data-row{display:flex;gap:7px;margin-top:8px}
 .data-row button{

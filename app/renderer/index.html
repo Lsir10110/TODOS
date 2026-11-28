@@ -159,7 +159,7 @@
           <button class="sw-track on" data-switch="alwaysOnTop"></button>
         </div>
         <div class="switch-row">
-          <span>不进任务栏<small>浮窗定位，用托盘 / ⌥ Space 唤出</small></span>
+          <span>不进任务栏<small>浮窗定位，用托盘 / 全局热键唤出</small></span>
           <span class="mini-ok">固定</span>
         </div>
         <div class="switch-row">
@@ -170,7 +170,13 @@
 
       <div class="sec">
         <h5>快捷键</h5>
-        <div class="kv"><span>显示 / 隐藏</span><span><kbd>Alt</kbd> + <kbd>Space</kbd></span></div>
+        <div class="kv">
+          <span>显示 / 隐藏</span>
+          <button class="hotkey" id="btnHotkey" type="button" title="点击后按下新的组合键，Esc 取消">
+            <kbd id="hotkeyText">Alt + Space</kbd>
+          </button>
+        </div>
+        <p class="hotkey-hint" id="hotkeyHint" hidden></p>
         <div class="kv"><span>新增一条</span><span><kbd>n</kbd></span></div>
         <div class="kv"><span>收起</span><span><kbd>Esc</kbd></span></div>
       </div>

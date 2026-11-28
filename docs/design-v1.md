@@ -252,7 +252,7 @@ const top = clamp(wa.y + ratio * wa.height - 66, wa.y + M, wa.y + wa.height - 13
 2. **主题色**（4 个色点，选中加白环）；
 3. **玻璃浓度**（滑杆 0–100，右侧实时百分比）；
 4. **窗口**：始终置顶 / 任务栏显示图标 / 记住位置（三个开关）；
-5. **快捷键**：`Alt+Space`、`n`、`Esc`（只读展示，v1.1 可改）；
+5. **快捷键**：`Alt+Space`（点击按钮可重新录制，`Esc` 取消）、`n`、`Esc`；录制后立即注册并落盘，被占用时提示并保留旧键；
 6. **数据**（灰置 + `v1.1 开放` 徽标）：导出 JSON / 导入 JSON，下方一行说明落盘路径与"第一版只做本地单文件"。
 
 > v1 的"数据"区**只保留视觉与文案**，按钮 `disabled`，点击无效——这就是"保留设计框架"。
@@ -419,6 +419,7 @@ Windows 对"解压目录 rename"的文件锁问题。
 - **默认标签不占行**：任务的默认标签「今天」不再渲染 meta 行，5 条待办正好一屏，符合 §4 的"一屏 5–7 条"；
 - **导入 / 导出已接 UI**（v0.1.1）：导出 `{ app, kind:'todo-list', version:1, exportedAt, tasks, archived }`；导入按 id 去重合并（同一文件导两次不重复），文本 trim 到 200 字，兼容纯数组 / `{tasks,archived}` / 完整导出三种写法；
 - **导入 / 导出路径记忆**：文件对话框默认回到上次使用的目录，存在 `settings.lastDialogDir`；每次弹窗前 `fs.statSync` 校验，目录被删/盘已拔就清空记忆并回退到「文档」目录；选中文件或位置就立即记住（取消不覆盖旧记忆），导入解析失败也不会丢目录；
+- **全局热键可改（v0.1.5）**：设置里点「显示 / 隐藏」的 kbd 进入录制，捕获 `Ctrl/Alt/Shift/Win + 字母/数字/F1–F24`（纯字母必须有修饰键，`Esc` 取消）；渲染层只负责采集组合，`hotkey:set` 在主进程 `unregisterAll → register` 校验，失败会恢复旧键并返回错误，成功后写 `settings.hotkey` 并刷新托盘菜单文案；
 - **图标（v0.1.4）**：`assets/icon.ico` 含 16–256 七个尺寸，≤32px 用简化 SVG（去横线、加粗勾）单独出图；托盘用 `tray-16/32.png` 单色线稿。生成脚本 `scripts/make-icons.js` 用 Electron 的 canvas 把 SVG 栅格化后手写 ICO 容器，不引入 sharp 等依赖；
 - **实测截图**：`shots/preview.png`（四形态对比）与 `shots/shot-*.png`（单张），由 `STICKY_SHOT` 从真实 Electron 窗口截取，非设计稿；`shots/glass-desktop.png`、`shots/glass-corner-*.png` 是原生玻璃实验的历史证据（功能已移除）；
 - **边缘条可拖**：不再固定在屏幕右缘。拖动时渲染层把屏幕坐标发给主进程，主进程按"指针落在屏幕哪一半"决定吸附左/右缘，按 `y` 换算 `railRatio`，上下夹在 `RAIL_MARGIN=16px` 内；跨边时只发一个轻量 `win:rail-side` 事件让 CSS 翻转圆角，松手才落盘；
@@ -432,7 +433,7 @@ Windows 对"解压目录 rename"的文件锁问题。
 | 玻璃只是"透色" | 观感不如真模糊 | 用受光边 + 噪点 + 投影 + 浓度滑杆补足；若将来要真模糊，按 §7.3 的 A/B 路线再评估 |
 | 拖拽与点击冲突 | 收起态点不开 | 手拖 + 位移阈值 3px 判定 |
 | 主进程/渲染进程尺寸不同步 | 收起后窗口留白 | 先动画后 `setBounds`，以主进程为准 |
-| 热键被输入法/系统占用 | `Alt+Space` 失效 | 自动退到 `Ctrl+Alt+Space`，托盘菜单始终可开 |
+| 热键被输入法/系统占用 | `Alt+Space` 失效 | 设置里可录制新组合键；注册失败时保留旧键并提示，启动时若失败自动退到 `Ctrl+Alt+Space`；托盘菜单始终可开 |
 | 高频写入 | 磁盘抖动 | 300ms 防抖 + 退出时强制 flush |
 | Windows 窗口最小宽度 | 12px 边缘条被抬成 30px | 已用 `type:'toolbar'` 解决，见 §7.6 |
 | electron-builder 打包卡 GitHub | 首次打包很慢/失败 | `scripts/dist.js` 默认 npmmirror 镜像，并 `electronDist` 指向本地 `node_modules/electron/dist`，不再下载 Electron zip |

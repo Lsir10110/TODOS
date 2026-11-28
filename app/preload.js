@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('api', {
   revealData: () => ipcRenderer.invoke('app:reveal-data'),
   exportList: () => ipcRenderer.invoke('list:export'),
   importList: () => ipcRenderer.invoke('list:import'),
+  setHotkey: (accel) => ipcRenderer.invoke('hotkey:set', accel),
 
   onState: (cb) => ipcRenderer.on('win:state', (_e, s) => cb(s)),
   onOpenSettings: (cb) => ipcRenderer.on('app:open-settings', () => cb())

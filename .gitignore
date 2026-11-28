@@ -15,3 +15,6 @@ shots/**/backup-*.json
 .DS_Store
 Thumbs.db
 *.log
+$tmp/
+datas/
+shots/_*

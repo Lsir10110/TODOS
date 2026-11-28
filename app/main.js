@@ -39,6 +39,8 @@ const COLLAPSED = {
 const RAIL_PEEK = 36;                 // 悬停"探头"宽度
 const RAIL_MARGIN = 16;               // 边缘条离屏幕上下边的安全距离
 const MODES = ['pill', 'orb', 'rail'];
+const FALLBACK_HOTKEY = 'Control+Alt+Space';  // 用户热键被占用时的兜底
+let hotkeyRegistered = false;
 
 const DEFAULTS = {
   version: 1,
@@ -55,6 +57,7 @@ const DEFAULTS = {
     collapsed: false,
     railSide: 'right',        // 边缘条停靠侧：left / right
     railRatio: 0.5,           // 边缘条中心在屏幕工作区高度上的比例
+    hotkey: 'Alt+Space',      // 显示 / 隐藏全局热键（用户可改）
     lastDialogDir: ''         // 导入/导出上次使用的目录（路径失效时自动回退）
   }
 };
@@ -93,6 +96,10 @@ function readStore() {
     if (!isFinite(settings.railRatio)) settings.railRatio = 0.5;
     // 导入/导出目录记忆只保留字符串，真实有效性在每次弹窗前再校验
     settings.lastDialogDir = typeof settings.lastDialogDir === 'string' ? settings.lastDialogDir : '';
+    // 全局热键：只接受字符串，空值回退默认
+    settings.hotkey = typeof settings.hotkey === 'string' && settings.hotkey.trim()
+      ? settings.hotkey.trim().slice(0, 60)
+      : FALLBACK_HOTKEY;
     return {
       version: 1,
       tasks: Array.isArray(data.tasks) ? data.tasks : [],
@@ -266,6 +273,8 @@ function statePayload() {
     collapsed,
     mode,
     railSide: (store && store.settings && store.settings.railSide) === 'left' ? 'left' : 'right',
+    hotkey: (store && store.settings && store.settings.hotkey) || FALLBACK_HOTKEY,
+    hotkeyOk: hotkeyRegistered,
     dataDir: APP_DIR,
     storeFile: STORE_FILE
   };
@@ -275,6 +284,40 @@ function sendState() {
   if (win && !win.isDestroyed()) {
     win.webContents.send('win:state', statePayload());
   }
+}
+
+/* ---------------- 全局热键 ---------------- */
+function prettyAccel(accel) {
+  return String(accel || '')
+    .split('+')
+    .map((s) => (s === 'Control' ? 'Ctrl' : s === 'Super' ? 'Win' : s))
+    .join(' + ');
+}
+
+function registerAccel(accel) {
+  try {
+    return globalShortcut.register(accel, toggleWindow);
+  } catch (e) {
+    return false;
+  }
+}
+
+// 启动/兜底用：失败时退回 Control+Alt+Space，并把实际生效的组合键写回 settings
+function applyHotkey(accel, opts) {
+  const fallback = !!(opts && opts.fallback);
+  globalShortcut.unregisterAll();
+  let ok = registerAccel(accel);
+  if (!ok && fallback) {
+    ok = registerAccel(FALLBACK_HOTKEY);
+    if (ok) {
+      store.settings.hotkey = FALLBACK_HOTKEY;
+      scheduleWrite();
+      console.warn('[hotkey] fallback to ' + FALLBACK_HOTKEY);
+    }
+  }
+  hotkeyRegistered = !!ok;
+  refreshTrayMenu();
+  return ok;
 }
 
 /* ---------------- 窗口 ---------------- */
@@ -373,6 +416,10 @@ function createWindow() {
           await win.webContents.executeJavaScript("document.getElementById('btnOpenSettings').click(); true");
           await sleep(650);
           await shot('shot-settings');
+          await win.webContents.executeJavaScript("document.querySelector('#settings .sheet-body').scrollTop = 430; true");
+          await sleep(320);
+          await shot('shot-settings-keys');
+          await win.webContents.executeJavaScript("document.querySelector('#settings .sheet-body').scrollTop = 0; true");
           await win.webContents.executeJavaScript("document.getElementById('closeSettings').click(); true");
           await sleep(500);
           setCollapsed(true, 'pill');
@@ -457,6 +504,12 @@ function createWindow() {
           check('dir-memory-export-path', path.dirname(dp) === tmpDir && /^便签TODO-\d{4}-\d{2}-\d{2}\.json$/.test(path.basename(dp)));
           fs.rmSync(tmpDir, { recursive: true, force: true });
           check('dir-memory-fallback', rememberedDialogDir() === '' && store.settings.lastDialogDir === '');
+          // 全局热键：注册 / 非法组合 / 恢复
+          const origHotkey = store.settings.hotkey;
+          check('hotkey-register', applyHotkey('Control+Alt+F9') === true && globalShortcut.isRegistered('Control+Alt+F9'));
+          check('hotkey-invalid', registerAccel('Bogus+Key') === false);
+          store.settings.hotkey = origHotkey;
+          check('hotkey-restore', applyHotkey(origHotkey, { fallback: true }) === true);
         } catch (err) {
           check('exception', false, err && err.message);
         }
@@ -480,6 +533,19 @@ function createWindow() {
           await sleep(650);
           const cursor = await run("(() => { const a = document.getElementById('btnExport'); const b = document.getElementById('btnImport'); return [getComputedStyle(a).cursor, getComputedStyle(b).cursor]; })()");
           console.log('[uitest] data buttons cursor =', JSON.stringify(cursor));
+          // 热键录制：点按钮 → 按 Ctrl+Alt+K → 应注册成功并显示新组合，再恢复 Alt+Space
+          await run("document.getElementById('btnHotkey').click(); true");
+          await sleep(200);
+          const recording = await run("document.getElementById('btnHotkey').classList.contains('recording')");
+          await run("window.dispatchEvent(new KeyboardEvent('keydown', { key:'k', code:'KeyK', ctrlKey:true, altKey:true, bubbles:true })); true");
+          await sleep(600);
+          const hotkeyText = await run("document.getElementById('hotkeyText').textContent");
+          const hotkeySet = globalShortcut.isRegistered('Control+Alt+K');
+          console.log('[uitest] hotkey recording=', recording, 'text=', hotkeyText, 'registered=', hotkeySet);
+          await run("window.api.setHotkey('Alt+Space')");
+          await sleep(300);
+          const hotkeyBack = globalShortcut.isRegistered('Alt+Space');
+          const hotkeyOk = recording && /Ctrl \+ Alt \+ K/.test(hotkeyText) && hotkeySet && hotkeyBack;
           const rect = await run("(() => { const r = document.getElementById('closeSettings').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height }; })()");
           const hit = await run("(() => { const r = document.getElementById('closeSettings').getBoundingClientRect(); const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return el ? (el.id || el.className || el.tagName) : 'null'; })()");
           const before = await run("document.getElementById('settings').className");
@@ -491,7 +557,7 @@ function createWindow() {
           console.log('[uitest] after=', after);
           const sheetClosed = before.includes('open') && !after.includes('open');
           const cursorOk = cursor.length === 2 && cursor.every((c) => c === 'pointer');
-          console.log(sheetClosed && cursorOk ? 'UITEST_PASS' : 'UITEST_FAIL');
+          console.log(sheetClosed && cursorOk && hotkeyOk ? 'UITEST_PASS' : 'UITEST_FAIL');
         } catch (err) {
           console.error('[uitest]', err);
         }
@@ -663,7 +729,7 @@ function trayIcon() {
 function buildTrayMenu() {
   return Menu.buildFromTemplate([
     {
-      label: '显示 / 隐藏',
+      label: '显示 / 隐藏（' + prettyAccel(store.settings.hotkey) + '）',
       click: () => toggleWindow()
     },
     { type: 'separator' },
@@ -874,6 +940,24 @@ ipcMain.handle('list:import', async () => {
 
 ipcMain.handle('win:get-state', () => statePayload());
 
+ipcMain.handle('hotkey:set', (e, accel) => {
+  const next = String(accel || '').trim();
+  if (!next || next.length > 60) return { ok: false, error: '无效的组合键', hotkey: store.settings.hotkey, hotkeyOk: hotkeyRegistered };
+  const prev = store.settings.hotkey;
+  globalShortcut.unregisterAll();
+  if (!registerAccel(next)) {
+    const back = registerAccel(prev);
+    hotkeyRegistered = back;
+    return { ok: false, error: '这个组合键被系统或其它应用占用了', hotkey: prev, hotkeyOk: back };
+  }
+  store.settings.hotkey = next;
+  hotkeyRegistered = true;
+  scheduleWrite();
+  refreshTrayMenu();
+  sendState();
+  return { ok: true, hotkey: next, hotkeyOk: true };
+});
+
 ipcMain.handle('win:collapse', (e, payload) => {
   const next = !!(payload && payload.collapsed);
   const m = payload && payload.mode;
@@ -994,12 +1078,8 @@ if (!gotLock) {
     createWindow();
     createTray();
 
-    // Alt+Space 优先；被占用则退到 Ctrl+Alt+Space
-    let ok = false;
-    try { ok = globalShortcut.register('Alt+Space', toggleWindow); } catch (e) { ok = false; }
-    if (!ok) {
-      try { globalShortcut.register('Control+Alt+Space', toggleWindow); } catch (e) { /* ignore */ }
-    }
+    // 用户配置的热键优先；被占用则退到 Control+Alt+Space
+    applyHotkey(store.settings.hotkey || FALLBACK_HOTKEY, { fallback: true });
   });
 
   app.on('will-quit', () => {

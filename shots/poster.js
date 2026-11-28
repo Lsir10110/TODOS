@@ -2,6 +2,8 @@ const { app, BrowserWindow } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
+app.disableHardwareAcceleration(); // 多次运行后 GPU/Viz 可能失效，截图脚本固定走软件渲染
+
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
     width: 1260,
