@@ -306,12 +306,12 @@ body.urgent .orb .dot{display:block}
 body.m2 .floater{inset:auto;left:0;top:0;width:100%;height:100%}
 /* 面板固定成展开尺寸：外壳收缩时由 floater 的 overflow 裁切，内容不逐帧重排 */
 body.m2 .panel{right:auto;bottom:auto;width:320px;height:452px}
-body.m2.is-collapsed .panel{transition:opacity .16s ease, visibility 0s linear .16s}
+body.m2.is-collapsed .panel{transition:opacity .22s ease, visibility 0s linear .22s}
 body.m2 .pill,body.m2 .orb{transition:opacity .18s ease}
 body.m2-anim .pill,body.m2-anim .orb{opacity:0 !important;pointer-events:none;animation:none !important}
 body.m2-anim .floater::before,body.m2-anim .floater::after{opacity:0}
 /* 评审用：STICKY_M2_SLOW 同时拉长内容淡出，逐帧截图才看得见过渡 */
-body.m2-slow .panel{transition-duration:.64s !important;transition-delay:0s !important}
+body.m2-slow .panel{transition:opacity .88s ease, visibility 0s linear .88s !important}
 body.m2-slow .pill,body.m2-slow .orb{transition-duration:.72s !important}
 
 /* --- 边缘条 --- */

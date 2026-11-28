@@ -640,6 +640,12 @@ function createWindow() {
             }
           }
         };
+        const snap = async (name) => {
+          try {
+            const img = await win.webContents.capturePage();
+            fsx.writeFileSync(path.join(outDir, `${name}.png`), img.toPNG());
+          } catch (_) { /* ignore */ }
+        };
         await sleep(900);
         win.show();
         win.focus();
@@ -647,9 +653,17 @@ function createWindow() {
         await sleep(200);
         await run('window.__motion2 && window.__motion2.collapse(), true');
         await grab('collapse', 12, 28);
+        await sleep(600);
+        await snap('collapse-final-1');
+        await sleep(400);
+        await snap('collapse-final-2');
         await sleep(500);
         await run('window.__motion2 && window.__motion2.expand(), true');
         await grab('expand', 18, 28);
+        await sleep(900);
+        await snap('expand-final-1');
+        await sleep(600);
+        await snap('expand-final-2');
         await sleep(300);
         flushWrite();
         console.log('STRIP_OK');
