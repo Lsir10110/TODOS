@@ -1,7 +1,7 @@
 {
   "name": "sticky-todo",
   "productName": "便签 TODO",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "桌面便签 TODO：A 版玻璃 UI + 药丸 / 圆钮 / 边缘条 三种可切换收起形态",
   "main": "main.js",
   "private": true,

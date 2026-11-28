@@ -861,23 +861,46 @@ function createWindow() {
           const autoOn = await run("document.querySelector('[data-switch=\"autostart\"]').classList.contains('on')");
           console.log('[uitest] autostart toast=', autoToast, 'on=', autoOn);
           const autostartOk = !autoOn && /开发模式/.test(autoToast);
-          // 动效设置：三个滑杆存在，改展开时长能落盘，再恢复默认
+          // 动效设置：改三个滑杆能落盘；点「恢复默认」回到 460/300/0.8
           const motionOk = await run(`(async () => {
             const exp = document.getElementById('motionExpandRange');
             const col = document.getElementById('motionCollapseRange');
             const bnc = document.getElementById('motionBounceRange');
-            if (!exp || !col || !bnc) return false;
-            exp.value = '320';
-            exp.dispatchEvent(new Event('change', { bubbles: true }));
-            await new Promise((r) => setTimeout(r, 500));
+            const reset = document.getElementById('btnMotionReset');
+            if (!exp || !col || !bnc || !reset) return false;
+            exp.value = '320'; exp.dispatchEvent(new Event('change', { bubbles: true }));
+            col.value = '520'; col.dispatchEvent(new Event('change', { bubbles: true }));
+            bnc.value = '2.0'; bnc.dispatchEvent(new Event('change', { bubbles: true }));
+            await new Promise((r) => setTimeout(r, 600));
             const st = await window.api.load();
-            const saved = st && st.settings && st.settings.motionExpand === 320;
-            exp.value = '460';
-            exp.dispatchEvent(new Event('change', { bubbles: true }));
-            await new Promise((r) => setTimeout(r, 400));
-            return !!saved;
+            const saved = st && st.settings &&
+              st.settings.motionExpand === 320 && st.settings.motionCollapse === 520 &&
+              Math.abs(st.settings.motionBounce - 2.0) < 1e-6;
+            reset.click();
+            await new Promise((r) => setTimeout(r, 500));
+            const st2 = await window.api.load();
+            const restored = st2 && st2.settings &&
+              st2.settings.motionExpand === 460 && st2.settings.motionCollapse === 300 &&
+              Math.abs(st2.settings.motionBounce - 0.8) < 1e-6;
+            return !!(saved && restored);
           })()`);
-          console.log('[uitest] motion settings ok=', motionOk);
+          console.log('[uitest] motion settings', motionOk);
+          // 输入框右侧「回车」按钮：填内容后点击应新增并清空
+          const enterOk = await run(`(async () => {
+            const input = document.getElementById('input');
+            const btn = document.getElementById('btnAdd');
+            if (!input || !btn) return false;
+            const before = (await window.api.load()).tasks.length;
+            input.value = 'UI 回归：点回车按钮';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            btn.click();
+            await new Promise((r) => setTimeout(r, 450));
+            const after = (await window.api.load());
+            const added = after.tasks.some((t) => t.text === 'UI 回归：点回车按钮');
+            const cleared = input.value === '';
+            return added && cleared && after.tasks.length === before + 1;
+          })()`);
+          console.log('[uitest] enter button', enterOk);
           const rect = await run("(() => { const r = document.getElementById('closeSettings').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height }; })()");
           const hit = await run("(() => { const r = document.getElementById('closeSettings').getBoundingClientRect(); const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return el ? (el.id || el.className || el.tagName) : 'null'; })()");
           const before = await run("document.getElementById('settings').className");
@@ -889,7 +912,7 @@ function createWindow() {
           console.log('[uitest] after=', after);
           const sheetClosed = before.includes('open') && !after.includes('open');
           const cursorOk = cursor.length === 2 && cursor.every((c) => c === 'pointer');
-          console.log(sheetClosed && cursorOk && hotkeyOk && autostartOk && motionOk ? 'UITEST_PASS' : 'UITEST_FAIL');
+          console.log(sheetClosed && cursorOk && hotkeyOk && autostartOk && motionOk && enterOk ? 'UITEST_PASS' : 'UITEST_FAIL');
         } catch (err) {
           console.error('[uitest]', err);
         }
@@ -899,7 +922,7 @@ function createWindow() {
     });
   }
 
-  // 开发辅助：STICKY_DESK=输出 png → 截一张含桌面合成（含亚克力）的窗口图，用于验证真实玻璃
+  // 开发辅助：截图时抓桌面合成窗口（STICKY_DESK=输出 png）
   if (process.env.STICKY_DESK) {
     const deskOut = process.env.STICKY_DESK;
     win.webContents.once('did-finish-load', () => {

@@ -204,7 +204,7 @@ const top = clamp(wa.y + ratio * wa.height - 66, wa.y + M, wa.y + wa.height - 13
 
 ### 4.2 添加
 
-1. 输入框回车（或点 `＋`）→ 立即插到列表**最上方**；
+1. 输入框回车（或点 `＋` / 右侧 `↵` 按钮）→ 立即插到列表**最上方**；
 2. 文案末尾写 `!!` 视为「重要」，插入时去掉这两个字符；
 3. 输入框清空、保持聚焦，列表回到顶部；
 4. 空文案不提交；超过 80 字截断。
@@ -451,7 +451,8 @@ npm.cmd run dist:portable # 绿色单文件 → app/dist/sticky-todo.exe（每�
 - **边缘条可拖**：不再固定在屏幕右缘。拖动时渲染层把屏幕坐标发给主进程，主进程按"指针落在屏幕哪一半"决定吸附左/右缘，按 `y` 换算 `railRatio`，上下夹在 `RAIL_MARGIN=16px` 内；跨边时只发一个轻量 `win:rail-side` 事件让 CSS 翻转圆角，松手才落盘；
 - **开机自启（v0.1.6）**：设置开关写 Windows 登录项（`app.setLoginItemSettings`）。便携版每次运行都会解压到临时目录，所以登录项必须用 `PORTABLE_EXECUTABLE_FILE` 里的原始 exe 路径，而不是 `process.execPath`；附加 `--autostart` 参数让启动后静默进托盘、不抢焦点。启动时以系统登录项的实际状态为准回写 settings（用户可能在任务管理器里关过）；开发模式下开关明确拒绝并提示；
 - **全部完成通知（v0.1.6）**：`store:save` 里比较保存前后的待办数量，`>0 → 0` 时发一条 `Notification`；需要 `app.setAppUserModelId('com.local.stickytodo')` 系统才认这条 toast。默认开启，可在设置里关；点击通知会显示并聚焦窗口；
-- **自动回归**：`STICKY_SELFTEST=1` 从渲染层调 `window.api` 走完整 IPC，覆盖三形态尺寸、展开还原、边缘条左右吸附、保存落盘、导入清洗、目录记忆、热键、开机自启在开发模式下的拒绝、动效参数默认值与越界夹取，共 23 项断言（含 UI 圆角、`corner-shape` 支持探测、收起态面板 `visibility:hidden`），当前全部 PASS；`STICKY_UITEST=1` 用真实鼠标事件回归设置页「返回」按钮、热键录制、开机自启开关与动效滑杆保存，同样 PASS。
+- **设置面板过渡（v0.2.2）**：参考 Vaul / Radix Dialog 的做法，只对 `transform: translate3d()` 做过渡（340ms，`cubic-bezier(.32,.72,0,1)`），并去掉了 `.sheet` 上的 `backdrop-filter`——带模糊的元素做进入动画时，Chromium 常在首帧先画空白背景、下一帧才补内容。面板背景改成固定的不透明渐变，`will-change:transform` 只在实际动画的 380ms 内挂上；输入区改成 12px 圆角容器，聚焦时用 22% accent 描边 + 8% 光晕（不再用浏览器默认的 2px 实色 outline），右侧 `↵` 变成真正的按钮，点击与回车都能新增；动效设置加「恢复默认」；
+- **自动回归**：`STICKY_SELFTEST=1` 从渲染层调 `window.api` 走完整 IPC，覆盖三形态尺寸、展开还原、边缘条左右吸附、保存落盘、导入清洗、目录记忆、热键、开机自启在开发模式下的拒绝、动效参数默认值与越界夹取，共 23 项断言（含 UI 圆角、`corner-shape` 支持探测、收起态面板 `visibility:hidden`），当前全部 PASS；`STICKY_UITEST=1` 用真实鼠标事件回归设置页「返回」按钮、热键录制、开机自启开关、动效滑杆保存与「恢复默认」、输入框右侧回车按钮，同样 PASS。
 
 ### 7.7 风险与对策
 

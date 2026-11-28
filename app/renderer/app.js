@@ -465,11 +465,29 @@
   function openSheet(sel) {
     closeSheets();
     const el = $(sel);
-    if (el) el.classList.add('open');
+    if (!el) return;
+    el.classList.add('open', 'animating');
+    clearTimeout(el._animTimer);
+    el._animTimer = setTimeout(() => el.classList.remove('animating'), 380);
   }
   function closeSheets() {
     stopHotkeyRecording();
-    $$('.sheet.open').forEach((s) => s.classList.remove('open'));
+    $$('.sheet.open').forEach((s) => {
+      s.classList.add('animating');
+      clearTimeout(s._animTimer);
+      s._animTimer = setTimeout(() => s.classList.remove('animating'), 380);
+      s.classList.remove('open');
+    });
+  }
+
+  function syncComposer() {
+    const input = $('#input');
+    const btn = $('#btnAdd');
+    if (!input || !btn) return;
+    const has = input.value.trim().length > 0;
+    btn.disabled = !has;
+    const box = input.closest('.composer');
+    if (box) box.classList.toggle('has-text', has);
   }
 
   function addTask() {
@@ -484,6 +502,7 @@
     if (!v) return;
     S.tasks.unshift({ id: uid(), text: v, p, tag: '今天', at: Date.now() });
     input.value = '';
+    syncComposer();
     persist();
     render();
   }
@@ -743,10 +762,13 @@
     $('#closeArch').addEventListener('click', closeSheets);
 
     $('#btnFocus').addEventListener('click', () => $('#input').focus());
+    $('#input').addEventListener('input', syncComposer);
+    $('#btnAdd').addEventListener('click', addTask);
     $('#input').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); addTask(); }
       if (e.key === 'Escape') { e.currentTarget.blur(); }
     });
+    syncComposer();
 
     // 收起形态
     $$('#modeCards .mode-card').forEach((card) => {
@@ -780,6 +802,18 @@
         S.settings.motionBounce = Number(mBounce.value);
         persist();
         toast('回弹已更新');
+      });
+    }
+
+    const resetMotion = $('#btnMotionReset');
+    if (resetMotion) {
+      resetMotion.addEventListener('click', () => {
+        S.settings.motionExpand = 460;
+        S.settings.motionCollapse = 300;
+        S.settings.motionBounce = 0.8;
+        reflectSettings();
+        persist();
+        toast('动效已恢复默认');
       });
     }
 

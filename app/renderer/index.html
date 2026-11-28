@@ -53,8 +53,10 @@
 
     <div class="composer">
       <button class="plus" id="btnFocus" title="聚焦输入框">＋</button>
-      <input id="input" placeholder="添加一件事，回车确认（重要写 !!）" maxlength="80" autocomplete="off">
-      <span class="enter">↵</span>
+      <div class="field">
+        <input id="input" placeholder="添加一件事，回车确认（重要写 !!）" maxlength="80" autocomplete="off">
+        <button class="enter" id="btnAdd" type="button" title="添加（回车）">↵</button>
+      </div>
     </div>
 
     <footer>
@@ -153,7 +155,7 @@
       </div>
 
       <div class="sec">
-        <h5>动效</h5>
+        <h5>动效 <button class="reset-btn" id="btnMotionReset" type="button">恢复默认</button></h5>
         <div class="slider-row motion-row">
           <span>展开</span>
           <input type="range" id="motionExpandRange" min="240" max="900" step="20" value="460">

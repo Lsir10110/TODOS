@@ -58,7 +58,7 @@
     }
   ],
   "settings": {
-    "mode": "pill",
+    "mode": "rail",
     "theme": "mist",
     "glass": 88,
     "alwaysOnTop": true,
@@ -68,7 +68,7 @@
       "x": 760,
       "y": 300
     },
-    "collapsed": false,
+    "collapsed": true,
     "railSide": "right",
     "railRatio": 0.5,
     "hotkey": "Alt+Space",
