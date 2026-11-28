@@ -3,16 +3,58 @@
   "tasks": [
     {
       "id": "x1",
-      "text": "自检任务",
-      "p": 1
+      "text": "整理周会纪要，发给产品组",
+      "p": 1,
+      "createdAt": 1795838400000,
+      "order": 0
+    },
+    {
+      "id": "x2",
+      "text": "把悬浮窗的收起动画调到 420ms",
+      "p": 0,
+      "createdAt": 1795838460000,
+      "order": 1
+    },
+    {
+      "id": "x3",
+      "text": "看 desk-todo 的托盘实现",
+      "p": 0,
+      "createdAt": 1795838520000,
+      "order": 2
+    },
+    {
+      "id": "x4",
+      "text": "给 README 补一张形态对照图",
+      "p": 0,
+      "createdAt": 1795838580000,
+      "order": 3
+    },
+    {
+      "id": "x5",
+      "text": "确认 Alt+Space 会不会被占用",
+      "p": 0,
+      "createdAt": 1795838640000,
+      "order": 4
     }
   ],
   "archived": [
     {
-      "id": "a9",
-      "text": "旧事",
+      "id": "a1",
+      "text": "更新设计文档",
       "p": 0,
-      "doneAt": 1
+      "doneAt": 1795752000000
+    },
+    {
+      "id": "a2",
+      "text": "试用 desk-todo",
+      "p": 0,
+      "doneAt": 1795831200000
+    },
+    {
+      "id": "a3",
+      "text": "修设置页返回按钮",
+      "p": 0,
+      "doneAt": 1795834800000
     }
   ],
   "settings": {
