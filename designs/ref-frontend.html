@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Fly Island 前端参考 · 四个可借鉴方向</title>
+<style>
+  :root{
+    --ink:#2b3346; --ink-2:#5b6579; --ink-3:#8b94a6; --accent:#5b7cfa;
+    --accent-soft:rgba(91,124,250,.12); --line:rgba(43,51,70,.10);
+    --spring: linear(0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 17.3%, 1.017 20.3%, 1.034 24.5%, 1.006 33.2%, 0.994 40.5%, 1.001 54.5%, 1 70%, 1);
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; color:var(--ink);
+    font:14px/1.55 -apple-system, "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+    background:
+      radial-gradient(900px 520px at 10% -8%, #dfe8fa 0%, transparent 60%),
+      radial-gradient(800px 520px at 98% 6%, #f7e2ec 0%, transparent 55%),
+      linear-gradient(160deg,#f7f9fe 0%,#eef2fb 46%,#f7eef6 100%);
+    padding:30px 36px 26px;
+  }
+  h1{margin:0 0 6px; font-size:23px; letter-spacing:.2px}
+  .lede{margin:0 0 8px; color:var(--ink-2); font-size:13px; max-width:1120px}
+  .lede b{color:var(--ink)}
+  .pick{display:flex; gap:8px; margin:0 0 18px; flex-wrap:wrap; font-size:11.5px; color:var(--ink-3)}
+  .pick span{border:1px solid rgba(91,124,250,.18); background:rgba(255,255,255,.55); border-radius:999px; padding:3px 10px}
+  .pick span b{color:var(--accent)}
+  .grid{display:grid; grid-template-columns:1fr 1fr; gap:16px; align-items:start}
+  .panel{
+    background:linear-gradient(155deg,rgba(255,255,255,.9),rgba(255,255,255,.7));
+    border:1px solid rgba(255,255,255,.95); border-radius:20px;
+    box-shadow:inset 1px 1px 0 rgba(255,255,255,.9), 0 18px 44px -30px rgba(58,74,110,.4);
+    padding:16px 18px 14px;
+  }
+  .tag{display:inline-flex; align-items:center; gap:8px; font-size:10.5px; letter-spacing:.14em; color:var(--ink-3); text-transform:uppercase}
+  .tag i{width:21px; height:21px; border-radius:7px; background:var(--accent-soft); color:var(--accent);
+    font-style:normal; font-size:11px; display:grid; place-items:center; letter-spacing:0}
+  h2{margin:6px 0 3px; font-size:15.5px}
+  .sub{margin:0 0 10px; color:var(--ink-2); font-size:12px}
+  .demo{background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,.2));
+    border:1px dashed rgba(91,124,250,.16); border-radius:14px; position:relative; overflow:hidden;
+    display:flex; align-items:center; justify-content:center}
+  .meta{margin-top:9px; display:grid; gap:3px; font-size:11.5px; color:var(--ink-2)}
+  .meta b{color:var(--ink)}
+  .meta .cost{color:#8a6a2f}
+
+  /* A 动效 */
+  #motionDemo{height:336px; flex-direction:column; gap:0; padding:12px 14px 8px}
+  .motion{width:100%; display:flex; gap:26px; align-items:flex-start; justify-content:center; flex:none}
+  .stage{width:170px}
+  .stage-title{font-size:10.5px; color:var(--ink-3); margin-bottom:7px; text-align:center}
+  .frame{height:236px; display:flex; align-items:flex-start; justify-content:center}
+  .card{
+    width:166px; height:232px; border-radius:20px; position:relative; overflow:hidden;
+    background:linear-gradient(145deg,rgba(255,255,255,.94),rgba(255,255,255,.8));
+    border:1px solid rgba(255,255,255,.95);
+    box-shadow:inset 1px 1px 0 rgba(255,255,255,.95), 0 18px 34px -24px rgba(58,74,110,.55);
+  }
+  .card .pad{padding:12px 13px}
+  .card .kicker{font:600 7.5px/1 ui-monospace, monospace; letter-spacing:.2em; color:var(--ink-3)}
+  .card .title{font-size:14px; font-weight:650; margin:5px 0 1px}
+  .card .date{font-size:8.5px; color:var(--ink-3)}
+  .card .rule{height:1px; background:var(--line); margin:8px 0}
+  .card .row{display:flex; gap:6px; align-items:center; font-size:10px; color:var(--ink); margin:6px 0}
+  .card .dot{width:10px; height:10px; border-radius:50%; border:1.3px solid rgba(43,51,70,.32); flex:none}
+  .card .ring{position:absolute; top:11px; right:11px; width:28px; height:28px; border-radius:50%;
+    background:conic-gradient(var(--accent) 0 38%, rgba(91,124,250,.14) 38% 100%);
+    mask:radial-gradient(circle, transparent 8.4px, #000 8.9px); -webkit-mask:radial-gradient(circle, transparent 8.4px, #000 8.9px)}
+  .card .foot{position:absolute; left:12px; right:12px; bottom:9px; display:flex; justify-content:space-between;
+    font-size:8.5px; color:var(--ink-3)}
+  .card .content{transition:opacity .18s ease}
+  .now .card{transition:width .42s cubic-bezier(.22,1,.36,1), height .42s cubic-bezier(.22,1,.36,1), border-radius .42s cubic-bezier(.22,1,.36,1)}
+  .next .card{transition:width .56s var(--spring), height .56s var(--spring), border-radius .56s var(--spring)}
+  .running .card{width:142px; height:26px; border-radius:13px}
+  .running .card .content{opacity:0; transition:opacity .1s ease .02s}
+  .running .card .ring{width:18px; height:18px; top:4px; right:5px; mask:radial-gradient(circle, transparent 5.2px, #000 5.6px); -webkit-mask:radial-gradient(circle, transparent 5.2px, #000 5.6px)}
+  .btn{border:1px solid rgba(91,124,250,.3); background:rgba(91,124,250,.1); color:#3f5ed6;
+    border-radius:999px; padding:5px 13px; font:inherit; font-size:11.5px; cursor:pointer}
+  .btn:active{transform:scale(.97)}
+  .timeline{margin-top:8px; width:calc(100% - 8px)}
+  .track{height:7px; border-radius:5px; overflow:hidden; display:flex; background:rgba(43,51,70,.06)}
+  .track .s1{width:22%; background:linear-gradient(90deg,#cfd9ff,#9eb1ff)}
+  .track .s2{flex:1; background:linear-gradient(90deg,#8aa0ff,#5b7cfa)}
+  .ticks{display:flex; justify-content:space-between; color:var(--ink-3); font-size:9px; margin-top:3px}
+  .ticks em{font-style:normal; color:var(--ink-3)}
+  .a-foot{display:flex; align-items:center; justify-content:center; gap:10px; font-size:10.5px; color:var(--ink-3); padding:7px 0 2px}
+
+  /* B 收起条 */
+  #pillDemo{height:162px; flex-direction:column; gap:10px}
+  .deskstrip{width:340px; height:112px; border-radius:16px; position:relative; display:flex; align-items:center; justify-content:center;
+    background:linear-gradient(160deg,#dfe7fb,#e9e3f7 55%,#f7e2ec); box-shadow:inset 0 0 0 1px rgba(255,255,255,.7)}
+  .deskstrip .label{position:absolute; left:12px; top:8px; font-size:9.5px; color:rgba(43,51,70,.42)}
+  .pillbar{
+    width:304px; height:58px; border-radius:29px; display:flex; align-items:center; gap:12px; padding:0 16px 0 8px;
+    background:linear-gradient(145deg,rgba(255,255,255,.96),rgba(255,255,255,.84));
+    border:1px solid rgba(255,255,255,.98);
+    box-shadow:inset 1px 1px 0 #fff, 0 20px 40px -26px rgba(58,74,110,.6);
+  }
+  .pillring{width:42px; height:42px; border-radius:50%; flex:none; position:relative;
+    background:conic-gradient(var(--accent) 0 var(--p,40%), rgba(91,124,250,.15) var(--p,40%) 100%)}
+  .pillring::after{content:""; position:absolute; inset:5px; border-radius:50%; background:#fff; opacity:.94}
+  .pillring b{position:absolute; inset:0; display:grid; place-items:center; font-size:13.5px; color:var(--accent); z-index:1}
+  .pilltxt{min-width:0; flex:1}
+  .pilltxt .main{font-size:14px; font-weight:640; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; transition:opacity .18s, transform .18s}
+  .pilltxt .sub{font-size:10px; color:var(--ink-3); margin-top:0}
+  .pilltxt.swap .main{opacity:0; transform:translateY(4px)}
+  .caps{display:flex; gap:7px; flex-wrap:wrap; justify-content:center; font-size:9.5px; color:var(--ink-3)}
+  .caps span{border:1px solid rgba(43,51,70,.08); background:rgba(255,255,255,.62); border-radius:999px; padding:2px 8px}
+
+  /* C 圆角/文字 */
+  #cornerDemo{height:216px; flex-direction:column; gap:0}
+  .corner-demo{display:flex; gap:22px; align-items:flex-start; justify-content:center; flex-wrap:nowrap}
+  .corner{width:150px; text-align:center}
+  .corner .box{height:108px; border-radius:30px; background:
+      linear-gradient(145deg,#ffffff 0%,#eef3ff 58%,#e5edff 100%);
+    border:1px solid rgba(91,124,250,.24);
+    box-shadow:inset 1px 1px 0 #fff, 0 14px 26px -18px rgba(58,74,110,.55)}
+  .corner.continuous .box{border-radius:48px; corner-shape:superellipse(1.6)}
+  .corner .cap{font-size:10.5px; color:var(--ink-2); margin-top:7px; line-height:1.4}
+  .corner .cap b{display:block; font-size:11.5px; color:var(--ink)}
+  .tones{display:flex; gap:10px; margin-top:14px; align-items:center; justify-content:center; flex-wrap:wrap}
+  .tone{display:flex; align-items:center; gap:5px; font-size:10px; color:var(--ink-2)}
+  .tone i{width:20px; height:20px; border-radius:6px; display:block}
+  .unsupported{display:none; font-size:10px; color:#b98537; margin-top:6px}
+  .nosupport .unsupported{display:block}
+
+  /* D 贴边 */
+  #railDemo{height:238px; gap:18px}
+  .desk{width:250px; height:196px; border-radius:14px; position:relative; overflow:hidden;
+    background:linear-gradient(160deg,#232833,#2e3444 58%,#1c2029); flex:none}
+  .desk::before{content:""; position:absolute; inset:0; opacity:.28;
+    background:radial-gradient(130px 90px at 22% 22%, #5b7cfa66, transparent 70%), radial-gradient(150px 100px at 82% 80%, #d9779b55, transparent 70%)}
+  .desk .rail{position:absolute; right:0; top:32px; width:12px; height:132px; border-radius:9px 0 0 9px;
+    background:linear-gradient(180deg,rgba(255,255,255,.94),rgba(255,255,255,.74));
+    box-shadow:0 10px 26px -14px rgba(0,0,0,.5); display:flex; flex-direction:column; align-items:center;
+    padding-top:14px; gap:8px; transition:width .18s ease}
+  .desk .rail .mark{width:3px; height:32px; border-radius:2px; background:linear-gradient(180deg,#8aa0ff,#5b7cfa); transition:margin .18s}
+  .desk .rail .n{font-size:10px; color:var(--accent)}
+  .desk .tip{position:absolute; right:20px; top:30px; width:152px; font-size:10px; color:#e9edf9;
+    background:rgba(20,24,33,.74); border:1px solid rgba(255,255,255,.18); border-radius:10px;
+    padding:7px 9px; line-height:1.5; opacity:0; transform:translateX(6px); transition:.2s}
+  .desk .zone{position:absolute; right:0; top:32px; width:160px; height:132px; opacity:0;
+    background:repeating-linear-gradient(45deg,rgba(91,124,250,.25) 0 6px,transparent 6px 12px);
+    border-left:1px solid rgba(91,124,250,.5); transition:.2s}
+  .desk .zone-label{position:absolute; right:8px; bottom:8px; font-size:9px; color:#cfd7ee; opacity:0; transition:.2s}
+  .desk.peek .rail,.desk:hover .rail{width:34px}
+  .desk.peek .rail .mark,.desk:hover .rail .mark{margin-top:44px}
+  .desk.peek .tip,.desk:hover .tip{opacity:1; transform:none}
+  .desk.peek .zone,.desk:hover .zone{opacity:.55}
+  .desk.peek .zone-label,.desk:hover .zone-label{opacity:1}
+  .legend{font-size:10.5px; color:var(--ink-2); display:grid; gap:6px; align-content:center; max-width:215px}
+  .legend b{color:var(--ink)}
+  .legend .k{display:inline-grid; place-items:center; width:17px; height:17px; border-radius:5px;
+    background:var(--accent-soft); color:var(--accent); font-size:9.5px; margin-right:5px}
+
+  /* E 列表 */
+  #listDemo{height:150px; gap:16px}
+  .listdemo{width:100%; max-width:500px; border-radius:13px; background:rgba(255,255,255,.66);
+    border:1px solid rgba(255,255,255,.95); padding:6px 12px}
+  .lrow{display:flex; align-items:center; gap:9px; padding:7px 3px; border-bottom:1px solid rgba(43,51,70,.06); font-size:12px}
+  .lrow:last-child{border-bottom:0}
+  .lrow .cb{width:15px; height:15px; border-radius:50%; border:1.4px solid rgba(43,51,70,.3); flex:none}
+  .lrow .txt{flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .lrow .chip{font-size:9.5px; color:#3f5ed6; background:rgba(91,124,250,.1); border-radius:999px; padding:1px 7px}
+  .lrow .hot{font-size:9.5px; color:#b98537; border:1px solid rgba(185,133,55,.3); border-radius:999px; padding:1px 7px}
+  .lrow .acts{display:flex; gap:7px; opacity:0; color:var(--ink-3); font-size:10.5px; transition:.15s}
+  .lrow:hover .acts{opacity:1}
+  .e-side{font-size:10.5px; color:var(--ink-2); display:grid; gap:4px; max-width:200px}
+  .e-side b{color:var(--ink)}
+
+  .footer{margin-top:18px; display:flex; justify-content:space-between; gap:18px; align-items:flex-end;
+    color:var(--ink-3); font-size:10.5px}
+  .footer b{color:var(--ink-2)}
+  .span2{grid-column:1/-1}
+  @media (max-width:1100px){ .grid{grid-template-columns:1fr} body{padding:22px} }
+</style>
+</head>
+<body>
+  <h1>Fly Island 前端参考 · 四个可借鉴方向</h1>
+  <p class="lede">
+    只提取<b>前端做法</b>（GPL-3.0 项目，未复制任何代码）：动效外壳化、收起条信息轮换、连续圆角与文字层级、贴边热区与原生命中。
+    下面每组都把参考做法套到了我们的卡片上，标了成本和风险。
+  </p>
+  <div class="pick">
+    <span>推荐顺序 <b>A → C → B → D</b></span>
+    <span>A 手感提升最明显</span><span>C 静态观感最明显</span><span>E 是产品增强，不是视觉</span>
+  </div>
+
+  <div class="grid">
+
+    <section class="panel">
+      <div class="tag"><i>A</i> 动效</div>
+      <h2>外壳变形 + 内容晚到，替换现在的"整体缩放感"</h2>
+      <p class="sub">Fly Island：只动外形，不重画内容；展开 560ms 弹簧（0.8% 回弹），收起 380ms 临界阻尼；内容在变形 120ms 后淡入。</p>
+      <div class="demo" id="motionDemo">
+        <div class="motion">
+          <div class="stage now">
+            <div class="stage-title">现在 · 420ms 贝塞尔</div>
+            <div class="frame">
+              <div class="card">
+                <div class="content">
+                  <div class="pad">
+                    <div class="kicker">TODAY</div>
+                    <div class="title">今天要做的事</div>
+                    <div class="date">周六 · 11月28日</div>
+                    <div class="rule"></div>
+                    <div class="row"><span class="dot"></span>整理周会纪要</div>
+                    <div class="row"><span class="dot"></span>把收起动画调到 420ms</div>
+                    <div class="row"><span class="dot"></span>看托盘实现</div>
+                  </div>
+                  <div class="ring"></div>
+                  <div class="foot"><span>已完成 3</span><span>38%</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="stage next">
+            <div class="stage-title">方案 · 560ms 弹簧 + 内容延后</div>
+            <div class="frame">
+              <div class="card">
+                <div class="content">
+                  <div class="pad">
+                    <div class="kicker">TODAY</div>
+                    <div class="title">今天要做的事</div>
+                    <div class="date">周六 · 11月28日</div>
+                    <div class="rule"></div>
+                    <div class="row"><span class="dot"></span>整理周会纪要</div>
+                    <div class="row"><span class="dot"></span>把收起动画调到 420ms</div>
+                    <div class="row"><span class="dot"></span>看托盘实现</div>
+                  </div>
+                  <div class="ring"></div>
+                  <div class="foot"><span>已完成 3</span><span>38%</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="timeline">
+          <div class="track"><span class="s1"></span><span class="s2"></span></div>
+          <div class="ticks"><span>0ms 外形开始</span><span>120ms 内容淡出</span><span>外壳 420 / 560ms</span></div>
+        </div>
+        <div class="a-foot"><button class="btn" id="motionBtn">播放收起</button><span>再点一次还原 · 打开 HTML 可慢放观察</span></div>
+      </div>
+      <div class="meta">
+        <div><b>借鉴点：</b>变形期间只改外壳宽高/圆角，列表文字保持 1:1 不缩放；内容先淡出、结束后淡入；临时 `will-change`，结束即撤；弹簧用 `linear()` 采样，旧内核回退两条贝塞尔。</div>
+        <div class="cost"><b>成本 / 风险：</b>约 0.5–1 天，只动 CSS + 时序，不动 IPC；低风险，可用设置项 A/B 对比。</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="tag"><i>B</i> 收起态</div>
+      <h2>药丸条轮换：一条只显示"当前那件事"</h2>
+      <p class="sub">Fly Island 收起条按优先级轮换（Agent → 歌词 → 待办），每项独立计时；轮换文字固定宽度，不随秒数抖动。</p>
+      <div class="demo" id="pillDemo">
+        <div class="deskstrip">
+          <span class="label">桌面 · 收起态</span>
+          <div class="pillbar">
+            <div class="pillring" style="--p:60%"><b>2</b></div>
+            <div class="pilltxt" id="pillTxt">
+              <div class="main" id="pillMain">整理周会纪要，发给产品组</div>
+              <div class="sub"><span id="pillSub">周六 · 11月28日</span> · 已完成 3</div>
+            </div>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#8b94a6" stroke-width="2.4"><path d="M6 15l6-6 6 6"/></svg>
+          </div>
+        </div>
+        <div class="caps"><span>剩余数常显</span><span>标题轮换 3.2s</span><span>宽度固定</span><span>重要标橙</span></div>
+      </div>
+      <div class="meta">
+        <div><b>借鉴点：</b>收起条不只显示"进度环 + 日期"，而是轮流展示"下一件要做的事"；多条时按顺序轮换，悬停或展开即暂停。</div>
+        <div class="cost"><b>成本 / 风险：</b>约 0.5 天；需要收起态拿到排序后的第一条未完成（数据已有）。轮换会抢注意力，建议 3.2s 且悬停暂停。</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="tag"><i>C</i> 视觉 token</div>
+      <h2>连续圆角 + 四级文字色，让"卡片感"更整</h2>
+      <p class="sub">Fly Island 用 `corner-shape: superellipse(1.6)` + 1.4R 半径逼近苹果连续圆角；文字按 4 级明度分 token，避免到处手写透明度。</p>
+      <div class="demo" id="cornerDemo">
+        <div class="corner-demo" id="cornerRow">
+          <div class="corner">
+            <div class="box"></div>
+            <div class="cap"><b>普通圆角 30px</b>现在的做法</div>
+          </div>
+          <div class="corner continuous">
+            <div class="box"></div>
+            <div class="cap"><b>连续圆角 48px / 1.6</b>更接近硬件圆角</div>
+          </div>
+        </div>
+        <div class="tones">
+          <span class="tone"><i style="background:#2b3346"></i>ink 主文字</span>
+          <span class="tone"><i style="background:#5b6579"></i>ink-2 次文字</span>
+          <span class="tone"><i style="background:#8b94a6"></i>ink-3 弱文字</span>
+          <span class="tone"><i style="background:#b7bfcc"></i>ink-4 占位/图标</span>
+        </div>
+        <div class="unsupported">当前内核不支持 corner-shape，截图里已回退为普通圆角（线上 Electron 140 支持）。</div>
+      </div>
+      <div class="meta">
+        <div><b>借鉴点：</b>大卡片圆角从 22px 提到 1.4R 并改连续曲率，四角看起来更"贵"；文字统一 4 级，不再出现 6 种灰。</div>
+        <div class="cost"><b>成本 / 风险：</b>约 0.5–1 天；`corner-shape` 依赖 Chromium 版本，不支持时自动回退；涉及全局 token，需重截所有图。</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="tag"><i>D</i> 贴边交互</div>
+      <h2>热区与视觉分离：细条 hover 才"探头"</h2>
+      <p class="sub">Fly Island 把命中测试放原生层（连续圆角 + 热区外点击穿透），悬停由主进程发事件，不依赖网页 mouseleave。</p>
+      <div class="demo" id="railDemo">
+        <div class="desk peek">
+          <div class="rail">
+            <div class="mark"></div>
+            <div class="n">5</div>
+          </div>
+          <div class="zone"></div>
+          <div class="zone-label">热区 160×132</div>
+          <div class="tip">今天还有 5 件事<br>整理周会纪要 · 2 项重要</div>
+        </div>
+        <div class="legend">
+          <div><span class="k">1</span><b>视觉 12px</b>：只留一条细边，不抢桌面</div>
+          <div><span class="k">2</span><b>热区更宽</b>：悬停/点击判定不受 12px 限制</div>
+          <div><span class="k">3</span><b>悬停探头</b>：滑过才露出数字与摘要，离开收回</div>
+          <div><span class="k">4</span><b>悬停状态由主进程推送</b>，避免快速移出丢 mouseleave</div>
+        </div>
+      </div>
+      <div class="meta">
+        <div><b>借鉴点：</b>我们已有 36px peek，但判定仍靠 DOM hover；可以改成"主进程轮询鼠标位置 + 发 peek 事件"，并在左右两侧各留一块不可见宽热区。</div>
+        <div class="cost"><b>成本 / 风险：</b>约 0.5–1 天；要处理多屏 DPI、快速划过、全屏遮挡；建议保留 DOM hover 兜底。</div>
+      </div>
+    </section>
+
+    <section class="panel span2">
+      <div class="tag"><i>E</i> 顺带 · 列表信息</div>
+      <h2>行内信息升级：日期 chip、重要标记、hover 操作</h2>
+      <p class="sub">Fly Island 把"今天/已安排/番茄钟/重要"做成行内小胶囊，不塞进设置；操作只在 hover 时出现，静态列表保持安静。</p>
+      <div class="demo" id="listDemo">
+        <div class="listdemo">
+          <div class="lrow"><span class="cb"></span><span class="txt">整理周会纪要，发给产品组</span><span class="hot">重要</span><span class="chip">今天</span><span class="acts"><span>⋯</span><span>✎</span></span></div>
+          <div class="lrow"><span class="cb"></span><span class="txt">确认 Alt+Space 会不会被占用</span><span class="chip">周三</span><span class="acts"><span>⋯</span><span>✎</span></span></div>
+          <div class="lrow"><span class="cb"></span><span class="txt">给 README 补一张形态对照图</span><span class="chip">已安排</span><span class="acts"><span>⋯</span><span>✎</span></span></div>
+        </div>
+        <div class="e-side">
+          <div><b>日期 chip</b>：今天 / 明天 / 周三 / 已安排，不占正文</div>
+          <div><b>重要</b>：橙色描边，替代现在的 `!!` 后缀</div>
+          <div><b>hover 操作</b>：编辑、延后、删除，平时不出现</div>
+          <div><b>成本</b>：约 1–1.5 天（含数据字段与输入解析）</div>
+        </div>
+      </div>
+      <div class="meta">
+        <div><b>建议：</b>这是产品增强，不是纯视觉。想先"看起来更精致"做 A + C；想提升日常效率再做 B + E；D 适合追求桌面融合感。</div>
+      </div>
+    </section>
+  </div>
+
+  <div class="footer">
+    <div>参考：<b>flyl1u/fly-island</b>（GPL-3.0，仅借鉴做法，未复制代码）· docs/design/island.md · DESIGN.md</div>
+    <div>便签 TODO · 前端参考提案 · 2026-11-28</div>
+  </div>
+
+<script>
+  const motion = document.getElementById('motionDemo');
+  const btn = document.getElementById('motionBtn');
+  let collapsed = false;
+  btn.addEventListener('click', () => {
+    collapsed = !collapsed;
+    motion.classList.toggle('running', collapsed);
+    btn.textContent = collapsed ? '展开还原' : '播放收起';
+  });
+
+  const items = [
+    ['整理周会纪要，发给产品组', '周六 · 11月28日', '2'],
+    ['把悬浮窗的收起动画调到 420ms', '周六 · 11月28日', '3'],
+    ['看 desk-todo 的托盘实现', '周六 · 11月28日', '4']
+  ];
+  let idx = 0;
+  const txt = document.getElementById('pillTxt');
+  const main = document.getElementById('pillMain');
+  const sub = document.getElementById('pillSub');
+  const ring = document.querySelector('.pillring');
+  const ringN = document.querySelector('.pillring b');
+  setInterval(() => {
+    idx = (idx + 1) % items.length;
+    txt.classList.add('swap');
+    setTimeout(() => {
+      main.textContent = items[idx][0];
+      sub.textContent = items[idx][1];
+      ring.style.setProperty('--p', (30 + idx * 18) + '%');
+      ringN.textContent = items[idx][2];
+      txt.classList.remove('swap');
+    }, 180);
+  }, 3200);
+
+  if (!(window.CSS && CSS.supports && CSS.supports('corner-shape', 'superellipse(1.6)'))) {
+    document.getElementById('cornerRow').classList.add('nosupport');
+  }
+</script>
+</body>
+</html>
