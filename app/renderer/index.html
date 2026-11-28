@@ -153,6 +153,26 @@
       </div>
 
       <div class="sec">
+        <h5>动效</h5>
+        <div class="slider-row motion-row">
+          <span>展开</span>
+          <input type="range" id="motionExpandRange" min="240" max="900" step="20" value="460">
+          <span class="val" id="motionExpandVal">460ms</span>
+        </div>
+        <div class="slider-row motion-row">
+          <span>收起</span>
+          <input type="range" id="motionCollapseRange" min="180" max="700" step="20" value="300">
+          <span class="val" id="motionCollapseVal">300ms</span>
+        </div>
+        <div class="slider-row motion-row">
+          <span>回弹</span>
+          <input type="range" id="motionBounceRange" min="0" max="2.5" step="0.1" value="0.8">
+          <span class="val" id="motionBounceVal">0.8%</span>
+        </div>
+        <p class="sec-note">回弹只作用于展开；0% 为不回弹，数字越大落点晃得越明显。</p>
+      </div>
+
+      <div class="sec">
         <h5>窗口</h5>
         <div class="switch-row">
           <span>始终置顶<small>关闭后可能被其它窗口盖住</small></span>

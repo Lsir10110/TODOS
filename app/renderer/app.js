@@ -24,12 +24,20 @@
     showInTaskbar: false,
     rememberPosition: true,
     hotkey: 'Alt+Space',
+    motionExpand: 460,
+    motionCollapse: 300,
+    motionBounce: 0.8,
     autostart: false,
     notifyAllDone: true
   };
 
   let S = { tasks: [], archived: [], settings: Object.assign({}, DEFAULTS) };
-  let view = { collapsed: false, mode: 'pill', storeFile: '', hotkey: 'Alt+Space', hotkeyOk: true, autostart: false, autostartSupported: false };
+  let view = {
+    collapsed: false, mode: 'pill', storeFile: '', hotkey: 'Alt+Space', hotkeyOk: true,
+    autostart: false, autostartSupported: false,
+    motion: { expand: 460, collapse: 300, bounce: 0.8 },
+    railShell: null
+  };
 
   /* 仅在 STICKY_PERF=1（主进程以 ?perf=1 载入）时采集 rAF 间隔，供动效诊断 */
   if (new URLSearchParams(location.search).has('perf')) {
@@ -113,6 +121,15 @@
   function reflectSettings() {
     $('#glassRange').value = String(S.settings.glass);
     $('#glassVal').textContent = S.settings.glass + '%';
+    const mExp = $('#motionExpandRange');
+    if (mExp) {
+      mExp.value = String(S.settings.motionExpand);
+      $('#motionExpandVal').textContent = S.settings.motionExpand + 'ms';
+      $('#motionCollapseRange').value = String(S.settings.motionCollapse);
+      $('#motionCollapseVal').textContent = S.settings.motionCollapse + 'ms';
+      $('#motionBounceRange').value = String(S.settings.motionBounce);
+      $('#motionBounceVal').textContent = Number(S.settings.motionBounce).toFixed(1) + '%';
+    }
     $$('#modeCards .mode-card').forEach((b) => b.classList.toggle('on', b.dataset.mode === S.settings.mode));
     $$('.sw-track').forEach((b) => {
       const k = b.dataset.switch;
@@ -181,11 +198,25 @@
     if (!f) return;
     f.style.left = f.style.top = f.style.width = f.style.height = '';
   }
+  /** 回弹百分比 → 阻尼比；0 回弹即临界阻尼 */
+  function zetaFromBounce(percent) {
+    const o = Math.max(0, Math.min(5, Number(percent) || 0)) / 100;
+    if (o <= 0.0001) return 1;
+    const ln = Math.log(1 / o);
+    return Math.max(0.6, Math.min(1, ln / Math.sqrt(Math.PI * Math.PI + ln * ln)));
+  }
+
+  function motionDur(expand) {
+    const n = Number(expand ? S.settings.motionExpand : S.settings.motionCollapse);
+    return expand ? Math.max(240, Math.min(900, n || 460)) : Math.max(180, Math.min(700, n || 300));
+  }
+
   function m2Spring(from, to, dur, expand, done) {
     const f = m2Floater();
     const t0 = performance.now();
-    const zeta = expand ? 0.9 : 1.0;
-    const omega = (expand ? 14 : 19) / M2_SLOW;
+    const zeta = expand ? zetaFromBounce(S.settings.motionBounce) : 1;
+    // 时长只缩放角频率，阻尼形状不变；M2_SLOW 用于抓帧慢放
+    const omega = ((expand ? 6.4 : 5.7) / (dur / 1000)) / M2_SLOW;
     function frame() {
       const k = Math.min(1, (performance.now() - t0) / M2_SLOW / dur);
       let e;
@@ -211,32 +242,60 @@
 
   function m2Collapse() {
     if (view.collapsed) return;
+    if (view.mode === 'rail') { railCollapse(); return; }
     const shape = M2_SHAPES[view.mode] || M2_SHAPES.pill;
     view.collapsed = true;
     closeSheets();
     document.body.classList.add('is-collapsed', 'm2-anim');
     m2Set(M2_EXPANDED);
     if (window.__perfMark) window.__perfMark();
-    // 这 300ms 窗口保持 320×452，外壳在页面里收到药丸/圆钮
-    m2Spring(M2_EXPANDED, shape, 300, false, async () => {
+    m2Spring(M2_EXPANDED, shape, motionDur(false), false, async () => {
       try { if (api) await api.motion2End({ collapsed: true, mode: view.mode }); } catch (_) { /* ignore */ }
       m2Clear();
       document.body.classList.remove('m2-anim');
     });
   }
 
+  /* 边缘条收起：如果边缘条还在当前窗口里，就在窗口内演过去；否则先淡出再由主进程瞬时跳位。
+     两种情况都不逐帧改窗口尺寸，避免窄条动画撕裂。 */
+  async function railCollapse() {
+    view.collapsed = true;
+    closeSheets();
+    document.body.classList.add('is-collapsed', 'm2-anim');
+    if (window.__perfMark) window.__perfMark();
+    let plan = null;
+    try { if (api && api.railPlan) plan = await api.railPlan(); } catch (_) { /* ignore */ }
+    if (plan && plan.inside && plan.shell) {
+      m2Set(M2_EXPANDED);
+      m2Spring(M2_EXPANDED, plan.shell, motionDur(false), false, async () => {
+        try { if (api) await api.motion2End({ collapsed: true, mode: 'rail' }); } catch (_) { /* ignore */ }
+        m2Clear();
+        document.body.classList.remove('m2-anim');
+      });
+      return;
+    }
+    // 窗口离屏幕边缘较远：面板已经淡出，等一小拍再瞬时跳到边缘条
+    await new Promise((r) => setTimeout(r, 160));
+    try { if (api) await api.motion2End({ collapsed: true, mode: 'rail' }); } catch (_) { /* ignore */ }
+    m2Clear();
+    document.body.classList.remove('m2-anim');
+  }
+
   async function m2Expand() {
     if (!view.collapsed) return;
-    const shape = M2_SHAPES[view.mode] || M2_SHAPES.pill;
     view.collapsed = false;
-    document.body.classList.add('m2-anim');
-    m2Set(shape);
-    // 先把窗口瞬时放大到 320×452（外壳仍在右下/左上小尺寸），再在页面里长出来
+    const start = (view.mode === 'rail' && view.railShell)
+      ? view.railShell
+      : (M2_SHAPES[view.mode] || M2_SHAPES.pill);
+    document.body.classList.add('m2-anim', 'm2-expanding');
+    m2Set(start);
+    // 先把窗口托到目标矩形（边缘条时贴边），外壳仍在起点，再在页面里长出来
     try { if (api) await api.motion2Begin({ mode: view.mode }); } catch (_) { /* ignore */ }
     if (window.__perfMark) window.__perfMark();
-    m2Spring(shape, M2_EXPANDED, 460, true, async () => {
+    m2Spring(start, M2_EXPANDED, motionDur(true), true, async () => {
       document.body.classList.remove('is-collapsed');
       document.body.classList.remove('m2-anim');
+      document.body.classList.remove('m2-expanding');
       m2Clear();
       try { if (api) await api.motion2End({ collapsed: false, mode: view.mode }); } catch (_) { /* ignore */ }
     });
@@ -253,7 +312,7 @@
 
   function setCollapsed(next) {
     if (view.collapsed === next) return;
-    if (MOTION2 && view.mode !== 'rail' && api && api.motion2Begin) {
+    if (MOTION2 && api && api.motion2Begin) {
       if (next) m2Collapse();
       else m2Expand();
       return;
@@ -266,7 +325,7 @@
       document.body.classList.remove('peeking');
       closeSheets();
     }
-    beginMorph(next ? 360 : 520);
+    beginMorph(motionDur(next ? false : true) + 120);
     if (next && NO_FADE) document.body.classList.add('instant-collapse');
     if (api) {
       api.collapse({ collapsed: next, mode: view.mode }).then((st) => {
@@ -698,6 +757,31 @@
     const range = $('#glassRange');
     range.addEventListener('input', () => applyGlass(range.value));
     range.addEventListener('change', () => { applyGlass(range.value); persist(); });
+
+    // 动效参数：时长 / 回弹，松手落盘，下一次展开收起生效
+    const mExp = $('#motionExpandRange');
+    if (mExp) {
+      mExp.addEventListener('input', () => { $('#motionExpandVal').textContent = mExp.value + 'ms'; });
+      mExp.addEventListener('change', () => {
+        S.settings.motionExpand = Number(mExp.value);
+        persist();
+        toast('展开动效已更新');
+      });
+      const mCol = $('#motionCollapseRange');
+      mCol.addEventListener('input', () => { $('#motionCollapseVal').textContent = mCol.value + 'ms'; });
+      mCol.addEventListener('change', () => {
+        S.settings.motionCollapse = Number(mCol.value);
+        persist();
+        toast('收起动效已更新');
+      });
+      const mBounce = $('#motionBounceRange');
+      mBounce.addEventListener('input', () => { $('#motionBounceVal').textContent = Number(mBounce.value).toFixed(1) + '%'; });
+      mBounce.addEventListener('change', () => {
+        S.settings.motionBounce = Number(mBounce.value);
+        persist();
+        toast('回弹已更新');
+      });
+    }
 
     // 窗口开关
     $$('.sw-track').forEach((btn) => {

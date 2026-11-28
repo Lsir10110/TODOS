@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 /*
  * 便签 TODO · 主进程
@@ -45,6 +45,32 @@ const APP_USER_MODEL_ID = 'com.local.stickytodo';
 const AUTOSTART_ARG = '--autostart';          // 开机自启时附加参数：静默启动、不抢焦点
 const autoStarted = process.argv.includes(AUTOSTART_ARG);
 
+/** 数值设置兜底：非数字/NaN 回默认值，越界截断 */
+function clampNumber(value, min, max, fallback) {
+  const n = Number(value);
+  if (!isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+/** 回弹百分比 → 阻尼比（一阶超调量公式），0 回弹即临界阻尼 */
+function zetaFromBounce(percent) {
+  const o = Math.max(0, Math.min(5, Number(percent) || 0)) / 100;
+  if (o <= 0.0001) return 1;
+  const ln = Math.log(1 / o);
+  return Math.max(0.6, Math.min(1, ln / Math.sqrt(Math.PI * Math.PI + ln * ln)));
+}
+
+/** 当前动效参数：时长线性缩放角频率，保持阻尼形状不变 */
+function motionParams(expand) {
+  const s = (store && store.settings) || DEFAULTS.settings;
+  const dur = expand
+    ? clampNumber(s.motionExpand, 240, 900, 460)
+    : clampNumber(s.motionCollapse, 180, 700, 300);
+  const zeta = expand ? zetaFromBounce(s.motionBounce) : 1;
+  const omega = (expand ? 6.4 : 5.7) / (dur / 1000);
+  return { dur, zeta, omega };
+}
+
 const DEFAULTS = {
   version: 1,
   tasks: [],
@@ -61,6 +87,9 @@ const DEFAULTS = {
     railSide: 'right',        // 边缘条停靠侧：left / right
     railRatio: 0.5,           // 边缘条中心在屏幕工作区高度上的比例
     hotkey: 'Alt+Space',      // 显示 / 隐藏全局热键（用户可改）
+    motionExpand: 460,        // 展开动效时长（ms）
+    motionCollapse: 300,      // 收起动效时长（ms）
+    motionBounce: 0.8,        // 展开回弹（%，0 为不回弹）
     lastDialogDir: '',        // 导入/导出上次使用的目录（路径失效时自动回退）
     autostart: false,         // 开机自启（打包后由登录项决定，开发模式不可用）
     notifyAllDone: true       // 清单全部勾完时弹一条系统通知
@@ -107,6 +136,10 @@ function readStore() {
       : FALLBACK_HOTKEY;
     settings.autostart = !!settings.autostart;
     settings.notifyAllDone = settings.notifyAllDone !== false;
+    // 动效参数：时长 240–900 / 180–700，回弹 0–2.5%
+    settings.motionExpand = clampNumber(settings.motionExpand, 240, 900, 460);
+    settings.motionCollapse = clampNumber(settings.motionCollapse, 180, 700, 300);
+    settings.motionBounce = clampNumber(settings.motionBounce, 0, 2.5, 0.8);
     return {
       version: 1,
       tasks: Array.isArray(data.tasks) ? data.tasks : [],
@@ -241,7 +274,27 @@ function collapsedRect(which) {
   };
 }
 
+/** 从边缘条展开时，窗口贴到边缘的展开矩形（保证边缘条在窗口内可见） */
+function railAlignedExpandedRect() {
+  const r = collapsedRect('rail');
+  const wa = displayFor(r).workArea;
+  const side = store.settings.railSide === 'left' ? 'left' : 'right';
+  const x = side === 'left' ? wa.x : wa.x + wa.width - EXPANDED.width;
+  const centerY = r.y + r.height / 2;
+  const y = Math.round(
+    Math.min(Math.max(centerY - EXPANDED.height / 2, wa.y), wa.y + wa.height - EXPANDED.height)
+  );
+  return { x, y, width: EXPANDED.width, height: EXPANDED.height };
+}
+
+/** 边缘条在"贴边展开窗口"里的局部矩形，渲染层用它做动画起点 */
+function railShellInExpanded() {
+  const r = collapsedRect('rail');
+  const exp = railAlignedExpandedRect();
+  return { left: r.x - exp.x, top: r.y - exp.y, width: r.width, height: r.height };
+}
 const PERF = process.env.STICKY_PERF === '1';
+
 function perfStats(list) {
   if (!list.length) return { n: 0, p50: 0, p95: 0, max: 0 };
   const a = list.slice().sort((x, y) => x - y);
@@ -276,9 +329,10 @@ function applyBounds(target, opts) {
     return;
   }
   const expand = !!(opts && opts.expand);
-  const dur = expand ? 460 : 300;
-  const zeta = expand ? 0.9 : 1.0;    // 展开轻微回弹，收起临界阻尼不晃
-  const omega = expand ? 14 : 19;
+  const mp = motionParams(expand);
+  const dur = mp.dur;
+  const zeta = mp.zeta;
+  const omega = mp.omega;
   const perfDurs = [];
   const perfTicks = [];
   if (PERF) {
@@ -333,14 +387,21 @@ function applyBounds(target, opts) {
 
 /* ---------------- 状态同步 ---------------- */
 function statePayload() {
+  const s = (store && store.settings) || DEFAULTS.settings;
   return {
     collapsed,
     mode,
-    railSide: (store && store.settings && store.settings.railSide) === 'left' ? 'left' : 'right',
-    hotkey: (store && store.settings && store.settings.hotkey) || FALLBACK_HOTKEY,
+    railSide: s.railSide === 'left' ? 'left' : 'right',
+    hotkey: s.hotkey || FALLBACK_HOTKEY,
     hotkeyOk: hotkeyRegistered,
-    autostart: !!(store && store.settings && store.settings.autostart),
+    autostart: !!s.autostart,
     autostartSupported: app.isPackaged,
+    motion: {
+      expand: s.motionExpand,
+      collapse: s.motionCollapse,
+      bounce: s.motionBounce
+    },
+    railShell: store ? railShellInExpanded() : null,
     dataDir: APP_DIR,
     storeFile: STORE_FILE
   };
@@ -550,10 +611,10 @@ function createWindow() {
           await win.webContents.executeJavaScript("document.getElementById('btnOpenSettings').click(); true");
           await sleep(650);
           await shot('shot-settings');
-          await win.webContents.executeJavaScript("document.querySelector('#settings .sheet-body').scrollTop = 250; true");
+          await win.webContents.executeJavaScript("document.querySelector('#settings .sheet-body').scrollTop = 360; true");
           await sleep(320);
           await shot('shot-settings-window');
-          await win.webContents.executeJavaScript("document.querySelector('#settings .sheet-body').scrollTop = 430; true");
+          await win.webContents.executeJavaScript("document.querySelector('#settings .sheet-body').scrollTop = 560; true");
           await sleep(320);
           await shot('shot-settings-keys');
           await win.webContents.executeJavaScript("document.querySelector('#settings .sheet-body').scrollTop = 0; true");
@@ -594,19 +655,14 @@ function createWindow() {
           } catch (_) { /* ignore */ }
         };
         await sleep(1200);
-        if (m2) {
-          console.log('[m2debug]', await run("JSON.stringify({ m2: typeof window.__motion2, cls: document.body.className, q: location.search })"));
-        }
         if (m2) await run('window.__motion2 && window.__motion2.collapse(), true');
         else setCollapsed(true, store.settings.mode || 'pill');
         await sleep(1500);
         await digest('collapse');
-        if (m2) console.log('[m2debug] after collapse bounds=%j collapsed=%s', win.getBounds(), collapsed);
         if (m2) await run('window.__motion2 && window.__motion2.expand(), true');
         else setCollapsed(false, store.settings.mode || 'pill');
         await sleep(1600);
         await digest('expand');
-        if (m2) console.log('[m2debug] after expand bounds=%j collapsed=%s', win.getBounds(), collapsed);
         flushWrite();
         isQuitting = true;
         app.quit();
@@ -753,6 +809,15 @@ function createWindow() {
             check('autostart-dev-unsupported', as.ok === false && as.supported === false && !!as.error);
           }
           check('notify-default', store.settings.notifyAllDone === true);
+          check('motion-default',
+            store.settings.motionExpand === 460 &&
+            store.settings.motionCollapse === 300 &&
+            Math.abs(store.settings.motionBounce - 0.8) < 1e-9);
+          check('motion-clamp',
+            clampNumber(100, 240, 900, 460) === 240 &&
+            clampNumber(2000, 240, 900, 460) === 900 &&
+            zetaFromBounce(0) === 1 &&
+            zetaFromBounce(0.8) > 0.8 && zetaFromBounce(0.8) < 0.9);
         } catch (err) {
           check('exception', false, err && err.message);
         }
@@ -796,6 +861,23 @@ function createWindow() {
           const autoOn = await run("document.querySelector('[data-switch=\"autostart\"]').classList.contains('on')");
           console.log('[uitest] autostart toast=', autoToast, 'on=', autoOn);
           const autostartOk = !autoOn && /开发模式/.test(autoToast);
+          // 动效设置：三个滑杆存在，改展开时长能落盘，再恢复默认
+          const motionOk = await run(`(async () => {
+            const exp = document.getElementById('motionExpandRange');
+            const col = document.getElementById('motionCollapseRange');
+            const bnc = document.getElementById('motionBounceRange');
+            if (!exp || !col || !bnc) return false;
+            exp.value = '320';
+            exp.dispatchEvent(new Event('change', { bubbles: true }));
+            await new Promise((r) => setTimeout(r, 500));
+            const st = await window.api.load();
+            const saved = st && st.settings && st.settings.motionExpand === 320;
+            exp.value = '460';
+            exp.dispatchEvent(new Event('change', { bubbles: true }));
+            await new Promise((r) => setTimeout(r, 400));
+            return !!saved;
+          })()`);
+          console.log('[uitest] motion settings ok=', motionOk);
           const rect = await run("(() => { const r = document.getElementById('closeSettings').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height }; })()");
           const hit = await run("(() => { const r = document.getElementById('closeSettings').getBoundingClientRect(); const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return el ? (el.id || el.className || el.tagName) : 'null'; })()");
           const before = await run("document.getElementById('settings').className");
@@ -807,7 +889,7 @@ function createWindow() {
           console.log('[uitest] after=', after);
           const sheetClosed = before.includes('open') && !after.includes('open');
           const cursorOk = cursor.length === 2 && cursor.every((c) => c === 'pointer');
-          console.log(sheetClosed && cursorOk && hotkeyOk && autostartOk ? 'UITEST_PASS' : 'UITEST_FAIL');
+          console.log(sheetClosed && cursorOk && hotkeyOk && autostartOk && motionOk ? 'UITEST_PASS' : 'UITEST_FAIL');
         } catch (err) {
           console.error('[uitest]', err);
         }
@@ -1057,6 +1139,9 @@ ipcMain.handle('store:save', (e, payload) => {
       if (win) win.setSkipTaskbar(!s.showInTaskbar);
     }
     if (typeof s.rememberPosition === 'boolean') store.settings.rememberPosition = s.rememberPosition;
+    if (s.motionExpand != null) store.settings.motionExpand = clampNumber(s.motionExpand, 240, 900, 460);
+    if (s.motionCollapse != null) store.settings.motionCollapse = clampNumber(s.motionCollapse, 180, 700, 300);
+    if (s.motionBounce != null) store.settings.motionBounce = clampNumber(s.motionBounce, 0, 2.5, 0.8);
   }
   store.settings.mode = mode;
   store.settings.collapsed = collapsed;
@@ -1234,8 +1319,28 @@ ipcMain.handle('motion2:begin', (e, payload) => {
   const m = payload && payload.mode;
   mode = MODES.includes(m) ? m : mode;
   collapsed = false;
-  win.setBounds(expandedRect(), false);
-  return { ok: true, bounds: win.getBounds() };
+  // 从边缘条展开：窗口贴到屏幕边缘，边缘条正好落在窗口内，动画在页面里长出来。
+  // 这样窗口只做一次 setBounds，不会因为逐帧改窗口尺寸撕裂。
+  const target = mode === 'rail' ? railAlignedExpandedRect() : expandedRect();
+  if (mode === 'rail') {
+    sessionBounds = { x: target.x, y: target.y };
+    if (store.settings.rememberPosition !== false) store.settings.bounds = sessionBounds;
+  }
+  win.setBounds(target, false);
+  return { ok: true, bounds: win.getBounds(), shell: mode === 'rail' ? railShellInExpanded() : null };
+});
+
+/* 收起成边缘条前，问主进程：当前窗口里能否直接演到边缘条位置 */
+ipcMain.handle('win:rail-plan', () => {
+  if (!win || win.isDestroyed()) return { inside: false, shell: null };
+  const b = win.getBounds();
+  const r = collapsedRect('rail');
+  const inside = r.x >= b.x && r.y >= b.y &&
+    r.x + r.width <= b.x + b.width && r.y + r.height <= b.y + b.height;
+  return {
+    inside,
+    shell: { left: r.x - b.x, top: r.y - b.y, width: r.width, height: r.height }
+  };
 });
 
 ipcMain.handle('motion2:end', (e, payload) => {

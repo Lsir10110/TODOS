@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('api', {
   motion2Begin: (payload) => ipcRenderer.invoke('motion2:begin', payload),
   motion2End: (payload) => ipcRenderer.invoke('motion2:end', payload),
   peek: (on) => ipcRenderer.invoke('win:peek', on),
+  railPlan: () => ipcRenderer.invoke('win:rail-plan'),
 
   dragStart: (p) => ipcRenderer.send('win:drag-start', p),
   dragMove: (p) => ipcRenderer.send('win:drag-move', p),

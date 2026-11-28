@@ -308,8 +308,10 @@ body.m2 .floater{inset:auto;left:0;top:0;width:100%;height:100%}
 body.m2 .panel{right:auto;bottom:auto;width:320px;height:452px}
 body.m2.is-collapsed .panel{transition:opacity .22s ease, visibility 0s linear .22s}
 body.m2 .pill,body.m2 .orb{transition:opacity .18s ease}
-body.m2-anim .pill,body.m2-anim .orb{opacity:0 !important;pointer-events:none;animation:none !important}
+body.m2-anim .pill,body.m2-anim .orb,body.m2-anim .rail{opacity:0 !important;pointer-events:none;animation:none !important}
 body.m2-anim .floater::before,body.m2-anim .floater::after{opacity:0}
+/* 从边缘条展开时圆角同步长到卡片圆角，避免最后一下跳变 */
+body.m2-expanding .floater{border-radius:var(--radius) !important;transition:border-radius .36s var(--ease)}
 /* 评审用：STICKY_M2_SLOW 同时拉长内容淡出，逐帧截图才看得见过渡 */
 body.m2-slow .panel{transition:opacity .88s ease, visibility 0s linear .88s !important}
 body.m2-slow .pill,body.m2-slow .orb{transition-duration:.72s !important}
@@ -438,6 +440,11 @@ body.rail-dragging .floater{transition:none}
   box-shadow:0 1px 4px rgba(43,51,70,.35),0 0 0 1px rgba(43,51,70,.06);cursor:grab;
 }
 .slider-row .val{font-size:10.5px;color:var(--ink-3);width:32px;text-align:right;font-variant-numeric:tabular-nums}
+
+/* 动效设置 */
+.motion-row span:first-child{font-size:11px;color:var(--ink-2);width:28px;flex:none}
+.motion-row .val{width:54px}
+.sec-note{margin:4px 0 0;font-size:10px;line-height:1.5;color:var(--ink-3)}
 
 /* 开关 */
 .switch-row{

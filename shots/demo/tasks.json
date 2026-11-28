@@ -2,59 +2,17 @@
   "version": 1,
   "tasks": [
     {
-      "id": "t_1795827600000",
-      "text": "整理周会纪要，发给产品组",
-      "p": 1,
-      "createdAt": 1795827600000,
-      "order": 0
-    },
-    {
-      "id": "t_1795827660000",
-      "text": "把悬浮窗的收起动画调到 420ms",
-      "p": 0,
-      "createdAt": 1795827660000,
-      "order": 1
-    },
-    {
-      "id": "t_1795827720000",
-      "text": "看 desk-todo 的托盘实现",
-      "p": 0,
-      "createdAt": 1795827720000,
-      "order": 2
-    },
-    {
-      "id": "t_1795827780000",
-      "text": "给 README 补一张形态对照图",
-      "p": 0,
-      "createdAt": 1795827780000,
-      "order": 3
-    },
-    {
-      "id": "t_1795827840000",
-      "text": "确认 Alt+Space 会不会被占用",
-      "p": 0,
-      "createdAt": 1795827840000,
-      "order": 4
+      "id": "x1",
+      "text": "自检任务",
+      "p": 1
     }
   ],
   "archived": [
     {
-      "id": "a_1795827600000",
-      "text": "回邮件给设计组",
+      "id": "a9",
+      "text": "旧事",
       "p": 0,
-      "doneAt": 1795827600000
-    },
-    {
-      "id": "a_1795827690000",
-      "text": "订周五会议室",
-      "p": 0,
-      "doneAt": 1795824000000
-    },
-    {
-      "id": "a_1795827780000",
-      "text": "更新项目 README",
-      "p": 0,
-      "doneAt": 1795820400000
+      "doneAt": 1
     }
   ],
   "settings": {
@@ -72,6 +30,9 @@
     "railSide": "right",
     "railRatio": 0.5,
     "hotkey": "Alt+Space",
+    "motionExpand": 460,
+    "motionCollapse": 300,
+    "motionBounce": 0.8,
     "lastDialogDir": "",
     "autostart": false,
     "notifyAllDone": true
