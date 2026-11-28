@@ -842,8 +842,8 @@ ipcMain.handle('list:export', async () => {
       filters: [{ name: 'JSON', extensions: ['json'] }]
     });
     if (r.canceled || !r.filePath) return { ok: false, canceled: true };
-    fs.writeFileSync(r.filePath, JSON.stringify(payload, null, 2), 'utf8');
     rememberDialogDir(r.filePath);
+    fs.writeFileSync(r.filePath, JSON.stringify(payload, null, 2), 'utf8');
     return { ok: true, path: r.filePath, count: store.tasks.length };
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) };
@@ -859,13 +859,13 @@ ipcMain.handle('list:import', async () => {
       filters: [{ name: 'JSON', extensions: ['json'] }]
     });
     if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true };
+    rememberDialogDir(r.filePaths[0]);
     const raw = fs.readFileSync(r.filePaths[0], 'utf8');
     const data = JSON.parse(raw);
     const { tasks, archived } = sanitizeList(data);
     if (!tasks.length && !archived.length) {
       return { ok: false, error: '文件里没有可识别的任务' };
     }
-    rememberDialogDir(r.filePaths[0]);
     return { ok: true, tasks, archived, path: r.filePaths[0] };
   } catch (e) {
     return { ok: false, error: '不是有效的清单文件：' + String((e && e.message) || e) };

@@ -418,7 +418,7 @@ Windows 对"解压目录 rename"的文件锁问题。
 - **边缘条视觉收敛**：12px 宽下原先"5px 进度条 + 三个圆点"远看像滚动条，改成 3px 渐变短线 + 未完成数字常显；悬停只把热区从 12px 撑到 36px，不再切竖排文案（12px 内竖排中文几乎不可读）；
 - **默认标签不占行**：任务的默认标签「今天」不再渲染 meta 行，5 条待办正好一屏，符合 §4 的"一屏 5–7 条"；
 - **导入 / 导出已接 UI**（v0.1.1）：导出 `{ app, kind:'todo-list', version:1, exportedAt, tasks, archived }`；导入按 id 去重合并（同一文件导两次不重复），文本 trim 到 200 字，兼容纯数组 / `{tasks,archived}` / 完整导出三种写法；
-- **导入 / 导出路径记忆**：文件对话框默认回到上次使用的目录，存在 `settings.lastDialogDir`；每次弹窗前 `fs.statSync` 校验，目录被删/盘已拔就清空记忆并回退到「文档」目录，导出成功后才记新目录（取消不覆盖旧记忆）；
+- **导入 / 导出路径记忆**：文件对话框默认回到上次使用的目录，存在 `settings.lastDialogDir`；每次弹窗前 `fs.statSync` 校验，目录被删/盘已拔就清空记忆并回退到「文档」目录；选中文件或位置就立即记住（取消不覆盖旧记忆），导入解析失败也不会丢目录；
 - **图标（v0.1.4）**：`assets/icon.ico` 含 16–256 七个尺寸，≤32px 用简化 SVG（去横线、加粗勾）单独出图；托盘用 `tray-16/32.png` 单色线稿。生成脚本 `scripts/make-icons.js` 用 Electron 的 canvas 把 SVG 栅格化后手写 ICO 容器，不引入 sharp 等依赖；
 - **实测截图**：`shots/preview.png`（四形态对比）与 `shots/shot-*.png`（单张），由 `STICKY_SHOT` 从真实 Electron 窗口截取，非设计稿；`shots/glass-desktop.png`、`shots/glass-corner-*.png` 是原生玻璃实验的历史证据（功能已移除）；
 - **边缘条可拖**：不再固定在屏幕右缘。拖动时渲染层把屏幕坐标发给主进程，主进程按"指针落在屏幕哪一半"决定吸附左/右缘，按 `y` 换算 `railRatio`，上下夹在 `RAIL_MARGIN=16px` 内；跨边时只发一个轻量 `win:rail-side` 事件让 CSS 翻转圆角，松手才落盘；
