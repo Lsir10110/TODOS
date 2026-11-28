@@ -1,4 +1,4 @@
-# 便签 TODO · StickyTodo v0.1.3
+# 便签 TODO · StickyTodo v0.1.4
 
 桌面小窗待办：平时收成一小条贴在桌面角落，点一下展开；勾选完成即归档，不再留在列表里。
 A 版玻璃 UI + **药丸条 / 圆钮 / 边缘条** 三种收起形态，可在设置或托盘里切换。
@@ -55,6 +55,7 @@ npm.cmd run dist     # 产物：app/dist/sticky-todo.exe
 - 原子写：先写 `.tmp` 再 rename；每日首次写入前备份 `backup-YYYY-MM-DD.json`，保留 7 天
 - 文件损坏时会另存 `.corrupt-<时间戳>` 再从空数据启动，不覆盖现场
 - 导入 / 导出：设置 →「数据」→ `导出清单` / `导入清单`；导出是带 `kind: "todo-list"` 的 JSON（含待办 + 归档 + 导出时间），导入按 id 去重合并，不会覆盖现有数据
+- 路径记忆：导入/导出的文件对话框会回到上一次使用的目录（存在 `tasks.json` 的 `settings.lastDialogDir`）；目录被删除、移动或所在磁盘已拔出时自动丢弃记忆并回退到「文档」目录
 
 导出格式：
 
@@ -97,6 +98,13 @@ npm.cmd run dist     # 产物：app/dist/sticky-todo.exe
 （`railSide`）与垂直比例（`railRatio`，0–1）。反过来拖收起态时再换算回去，
 所以换形态、收起、重启都不会漂。
 
+## 图标
+
+- `assets/icon.ico`：exe / 快捷方式图标，内含 16/24/32/48/64/128/256 七个尺寸；≤32px 用的是简化版（去掉便签横线、加粗对勾），不是把 256 直接缩小。
+- `assets/icon.png`：256px 版，托盘为空时的兜底。
+- `assets/tray-32.png` / `tray-16.png`：托盘专用线稿（透明底、主题蓝），在浅色/深色任务栏都能看清。
+- 重新生成：`node_modules/electron/dist/electron.exe scripts/make-icons.js`（改 `scripts/make-icons.js` 里的 SVG 即可）。
+
 ## 目录
 
 ```
@@ -104,7 +112,8 @@ app/
 ├─ main.js       窗口 / 三形态几何 / 手拖 / 存储 / 托盘 / 热键 / IPC
 ├─ preload.js    contextBridge → window.api
 ├─ renderer/     index.html + style.css + app.js
-├─ assets/       icon.png（托盘图标）
+├─ scripts/      dist.js 打包、make-icons.js 图标
+├─ assets/       icon.png / icon.ico / tray-16/32.png
 └─ package.json
 ```
 

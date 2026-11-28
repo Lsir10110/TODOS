@@ -54,7 +54,8 @@ const DEFAULTS = {
     bounds: null,             // 展开态矩形 {x,y}
     collapsed: false,
     railSide: 'right',        // 边缘条停靠侧：left / right
-    railRatio: 0.5            // 边缘条中心在屏幕工作区高度上的比例
+    railRatio: 0.5,           // 边缘条中心在屏幕工作区高度上的比例
+    lastDialogDir: ''         // 导入/导出上次使用的目录（路径失效时自动回退）
   }
 };
 
@@ -90,6 +91,8 @@ function readStore() {
     settings.railSide = settings.railSide === 'left' ? 'left' : 'right';
     settings.railRatio = Math.max(0, Math.min(1, Number(settings.railRatio)));
     if (!isFinite(settings.railRatio)) settings.railRatio = 0.5;
+    // 导入/导出目录记忆只保留字符串，真实有效性在每次弹窗前再校验
+    settings.lastDialogDir = typeof settings.lastDialogDir === 'string' ? settings.lastDialogDir : '';
     return {
       version: 1,
       tasks: Array.isArray(data.tasks) ? data.tasks : [],
@@ -445,6 +448,15 @@ function createWindow() {
           });
           check('import-sanitize',
             san.tasks.length === 1 && san.tasks[0].text === '两个 空格' && san.tasks[0].p === 1 && san.archived.length === 1);
+          // 目录记忆：存在的目录原样保留；被删掉的目录清空并回退
+          const tmpDir = path.join(app.getPath('temp'), 'sticky-dircheck-' + Date.now());
+          fs.mkdirSync(tmpDir, { recursive: true });
+          store.settings.lastDialogDir = tmpDir;
+          check('dir-memory-keep', rememberedDialogDir() === tmpDir && store.settings.lastDialogDir === tmpDir);
+          const dp = exportDefaultPath();
+          check('dir-memory-export-path', path.dirname(dp) === tmpDir && /^便签TODO-\d{4}-\d{2}-\d{2}\.json$/.test(path.basename(dp)));
+          fs.rmSync(tmpDir, { recursive: true, force: true });
+          check('dir-memory-fallback', rememberedDialogDir() === '' && store.settings.lastDialogDir === '');
         } catch (err) {
           check('exception', false, err && err.message);
         }
@@ -638,8 +650,9 @@ function commitDragPosition() {
 
 /* ---------------- 托盘 ---------------- */
 function trayIcon() {
-  const iconPath = path.join(__dirname, 'assets', 'icon.png');
+  const iconPath = path.join(__dirname, 'assets', 'tray-32.png');
   let icon = nativeImage.createFromPath(iconPath);
+  if (icon.isEmpty()) icon = nativeImage.createFromPath(path.join(__dirname, 'assets', 'icon.png'));
   if (icon.isEmpty()) {
     // 占位：没有图标文件时用 16x16 空图，避免直接崩溃
     icon = nativeImage.createEmpty();
@@ -781,6 +794,38 @@ function sanitizeList(data) {
   return { tasks, archived };
 }
 
+/* 导入/导出目录记忆：上次目录失效（被删 / 拔盘 / 无权限）时回退到文档目录 */
+function rememberedDialogDir() {
+  const dir = store.settings.lastDialogDir;
+  if (!dir) return '';
+  try {
+    if (fs.statSync(dir).isDirectory()) return dir;
+  } catch (e) {
+    /* 目录不存在或不可访问，下面清掉记忆 */
+  }
+  store.settings.lastDialogDir = '';
+  scheduleWrite();
+  return '';
+}
+
+function rememberDialogDir(filePath) {
+  try {
+    if (!filePath) return;
+    const dir = path.dirname(filePath);
+    if (dir && dir !== store.settings.lastDialogDir && fs.statSync(dir).isDirectory()) {
+      store.settings.lastDialogDir = dir;
+      scheduleWrite();
+    }
+  } catch (e) {
+    /* 记不住就算了，不影响本次导入/导出 */
+  }
+}
+
+function exportDefaultPath() {
+  const dir = rememberedDialogDir() || app.getPath('documents');
+  return path.join(dir, `便签TODO-${dateStamp()}.json`);
+}
+
 ipcMain.handle('list:export', async () => {
   try {
     const payload = {
@@ -793,11 +838,12 @@ ipcMain.handle('list:export', async () => {
     };
     const r = await dialog.showSaveDialog(win, {
       title: '导出清单',
-      defaultPath: path.join(app.getPath('documents'), `便签TODO-${dateStamp()}.json`),
+      defaultPath: exportDefaultPath(),
       filters: [{ name: 'JSON', extensions: ['json'] }]
     });
     if (r.canceled || !r.filePath) return { ok: false, canceled: true };
     fs.writeFileSync(r.filePath, JSON.stringify(payload, null, 2), 'utf8');
+    rememberDialogDir(r.filePath);
     return { ok: true, path: r.filePath, count: store.tasks.length };
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) };
@@ -808,6 +854,7 @@ ipcMain.handle('list:import', async () => {
   try {
     const r = await dialog.showOpenDialog(win, {
       title: '导入清单',
+      defaultPath: rememberedDialogDir() || app.getPath('documents'),
       properties: ['openFile'],
       filters: [{ name: 'JSON', extensions: ['json'] }]
     });
@@ -818,6 +865,7 @@ ipcMain.handle('list:import', async () => {
     if (!tasks.length && !archived.length) {
       return { ok: false, error: '文件里没有可识别的任务' };
     }
+    rememberDialogDir(r.filePaths[0]);
     return { ok: true, tasks, archived, path: r.filePaths[0] };
   } catch (e) {
     return { ok: false, error: '不是有效的清单文件：' + String((e && e.message) || e) };

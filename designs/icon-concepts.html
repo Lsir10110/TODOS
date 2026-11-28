@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>图标概念 · 三选一</title>
+<style>
+  :root{
+    --ink:#2b3346; --ink2:#5b6579; --ink3:#8b94a6;
+    --line:rgba(43,51,70,.10);
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;padding:36px 40px 40px;
+    font:14px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    color:var(--ink);
+    background:
+      radial-gradient(900px 500px at 0% 0%, #e9effa 0%, transparent 60%),
+      radial-gradient(800px 480px at 100% 100%, #f7ebf3 0%, transparent 55%),
+      #f3f6fc;
+  }
+  h1{margin:0 0 4px;font-size:22px;letter-spacing:.01em}
+  .sub{color:var(--ink2);font-size:12.5px;margin-bottom:26px}
+  svg{display:block}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+  .card{
+    background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.9);
+    border-radius:20px;padding:18px 18px 16px;
+    box-shadow:0 18px 40px -26px rgba(58,74,110,.45), inset 0 1px 0 #fff;
+  }
+  .hero{display:flex;align-items:center;gap:16px;margin-bottom:14px}
+  .big{width:148px;height:148px;flex:none;filter:drop-shadow(0 10px 18px rgba(58,74,110,.22))}
+  .hero b{font-size:15px}
+  .hero p{margin:4px 0 0;color:var(--ink2);font-size:12px;line-height:1.55}
+  .sizes{display:flex;align-items:flex-end;gap:12px;margin:10px 0 12px}
+  .sizes .s{display:flex;flex-direction:column;align-items:center;gap:4px}
+  .sizes .s em{font-style:normal;font-size:10px;color:var(--ink3);letter-spacing:.06em}
+  .s64{width:64px;height:64px} .s48{width:48px;height:48px} .s32{width:32px;height:32px} .s16{width:16px;height:16px}
+  .meta{border-top:1px solid var(--line);padding-top:10px;color:var(--ink2);font-size:11.5px;line-height:1.6}
+  .meta b{color:var(--ink);font-weight:600}
+  .tag{display:inline-block;font-size:10px;letter-spacing:.08em;color:#fff;background:#5b7cfa;border-radius:999px;padding:2px 8px;margin-left:8px;vertical-align:2px}
+  .tag.gray{background:rgba(43,51,70,.45)}
+  .dark{
+    margin-top:22px;background:#1d2433;border-radius:18px;padding:18px 20px;
+    display:flex;align-items:center;gap:22px;color:#c9d2e6;
+  }
+  .dark .lbl{font-size:11.5px;color:#8b98b5;width:96px;flex:none;line-height:1.5}
+  .dark .row{display:flex;align-items:center;gap:16px}
+  .footer{margin-top:20px;color:var(--ink3);font-size:11.5px}
+</style>
+</head>
+<body>
+
+<h1>图标方向 · 三个概念</h1>
+<div class="sub">同一套配色与 A 版 UI 一致；大图看概念，下一排是 16–64px 的真实辨识度。</div>
+
+<!-- ================= symbols ================= -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8AA0FF"/>
+      <stop offset=".55" stop-color="#5B7CFA"/>
+      <stop offset="1" stop-color="#4359E0"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#EBF0FF"/>
+    </linearGradient>
+    <linearGradient id="pill" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".96"/>
+      <stop offset="1" stop-color="#E8EEFF" stop-opacity=".9"/>
+    </linearGradient>
+    <linearGradient id="green" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3ED3A0"/>
+      <stop offset="1" stop-color="#1FA97B"/>
+    </linearGradient>
+
+    <!-- A：玻璃便签 + 勾 -->
+    <symbol id="icoA" viewBox="0 0 256 256">
+      <rect x="6" y="6" width="244" height="244" rx="60" fill="url(#blue)"/>
+      <rect x="6" y="6" width="244" height="244" rx="60" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="4"/>
+      <path d="M6 66C6 33 33 6 66 6h124c33 0 60 27 60 60v18c-30-26-74-42-125-42S36 58 6 84z" fill="#fff" opacity=".18"/>
+      <rect x="56" y="44" width="144" height="168" rx="26" fill="url(#paper)"/>
+      <rect x="56" y="44" width="144" height="168" rx="26" fill="none" stroke="#fff" stroke-opacity=".9" stroke-width="3"/>
+      <rect x="80" y="82" width="96" height="11" rx="5.5" fill="#C3CFF3"/>
+      <rect x="80" y="110" width="72" height="11" rx="5.5" fill="#D5DEF7"/>
+      <rect x="80" y="138" width="84" height="11" rx="5.5" fill="#D5DEF7"/>
+      <circle cx="186" cy="188" r="36" fill="url(#green)" stroke="#fff" stroke-width="6"/>
+      <path d="M169 188l12 12 23-25" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+
+    <!-- B：药丸条 + 进度环 -->
+    <symbol id="icoB" viewBox="0 0 256 256">
+      <rect x="6" y="6" width="244" height="244" rx="60" fill="url(#blue)"/>
+      <rect x="6" y="6" width="244" height="244" rx="60" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="4"/>
+      <path d="M6 66C6 33 33 6 66 6h124c33 0 60 27 60 60v10c-28-22-72-36-122-36S34 54 6 76z" fill="#fff" opacity=".16"/>
+      <rect x="34" y="94" width="188" height="68" rx="34" fill="url(#pill)" stroke="#fff" stroke-opacity=".85" stroke-width="3"/>
+      <circle cx="70" cy="128" r="22" fill="none" stroke="#DCE4FA" stroke-width="7"/>
+      <circle cx="70" cy="128" r="22" fill="none" stroke="#5B7CFA" stroke-width="7" stroke-linecap="round"
+              stroke-dasharray="104 138" transform="rotate(-90 70 128)"/>
+      <circle cx="70" cy="128" r="4.5" fill="#5B7CFA"/>
+      <rect x="106" y="112" width="86" height="12" rx="6" fill="#7E93E8"/>
+      <rect x="106" y="134" width="56" height="10" rx="5" fill="#BDCAF0"/>
+    </symbol>
+
+    <!-- C：圆钮 + 数字 -->
+    <symbol id="icoC" viewBox="0 0 256 256">
+      <rect x="6" y="6" width="244" height="244" rx="60" fill="url(#blue)"/>
+      <rect x="6" y="6" width="244" height="244" rx="60" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="4"/>
+      <circle cx="128" cy="128" r="82" fill="rgba(255,255,255,.14)"/>
+      <circle cx="128" cy="128" r="82" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="4"/>
+      <circle cx="128" cy="128" r="82" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"
+              stroke-dasharray="360 515" transform="rotate(-90 128 128)"/>
+      <text x="128" y="152" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, sans-serif"
+            font-size="86" font-weight="700" fill="#fff">5</text>
+    </symbol>
+
+    <!-- 小尺寸简化版：去掉便签折角 / 线，只留便签与勾 -->
+    <symbol id="icoAs" viewBox="0 0 64 64">
+      <rect x="1.5" y="1.5" width="61" height="61" rx="15" fill="url(#blue)"/>
+      <rect x="14" y="11" width="36" height="42" rx="7" fill="#F4F7FF"/>
+      <circle cx="47" cy="47" r="10.5" fill="url(#green)" stroke="#fff" stroke-width="2"/>
+      <path d="M42 47l3.4 3.4 6.4-7" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="grid">
+
+  <!-- A -->
+  <section class="card">
+    <div class="hero">
+      <svg class="big" aria-label="A：玻璃便签 + 勾"><use href="#icoA"/></svg>
+      <div>
+        <b>A · 玻璃便签 + 勾</b><span class="tag">推荐</span>
+        <p>一张淡色便签压在蓝色方砖上，右下角绿色对勾。意思是"便签 + 完成"两件事各占一个识别锚点。</p>
+      </div>
+    </div>
+    <div class="sizes">
+      <div class="s"><svg class="s64"><use href="#icoA"/></svg><em>64</em></div>
+      <div class="s"><svg class="s48"><use href="#icoA"/></svg><em>48</em></div>
+      <div class="s"><svg class="s32"><use href="#icoAs"/></svg><em>32</em></div>
+      <div class="s"><svg class="s16"><use href="#icoAs"/></svg><em>16</em></div>
+    </div>
+    <div class="meta"><b>缩放策略：</b>≤32px 自动换成简化版——不画横线、便签占比放大、勾加粗。<br><b>气质：</b>和面板里的淡蓝玻璃、绿色完成态同源；在资源管理器里像"一个正经 App"。</div>
+  </section>
+
+  <!-- B -->
+  <section class="card">
+    <div class="hero">
+      <svg class="big" aria-label="B：药丸条 + 进度环"><use href="#icoB"/></svg>
+      <div>
+        <b>B · 药丸条 + 进度环</b><span class="tag gray">备选</span>
+        <p>直接画默认收起态：一条玻璃药丸、左边进度环。用户第一眼就知道"这是个贴在桌面上的条"。</p>
+      </div>
+    </div>
+    <div class="sizes">
+      <div class="s"><svg class="s64"><use href="#icoB"/></svg><em>64</em></div>
+      <div class="s"><svg class="s48"><use href="#icoB"/></svg><em>48</em></div>
+      <div class="s"><svg class="s32"><use href="#icoB"/></svg><em>32</em></div>
+      <div class="s"><svg class="s16"><use href="#icoB"/></svg><em>16</em></div>
+    </div>
+    <div class="meta"><b>缩放策略：</b>唯一做法是让药丸占满画布、16px 时省掉文字条只留环。<br><b>风险：</b>横条在方形图标里上下留白多，16px 下像"一条线"，辨识度不如 A。</div>
+  </section>
+
+  <!-- C -->
+  <section class="card">
+    <div class="hero">
+      <svg class="big" aria-label="C：圆钮 + 数字"><use href="#icoC"/></svg>
+      <div>
+        <b>C · 圆钮 + 数字</b><span class="tag gray">备选</span>
+        <p>对应圆钮收起态：一圈进度 + 中间未完成数。最有"工具感"，也最简洁。</p>
+      </div>
+    </div>
+    <div class="sizes">
+      <div class="s"><svg class="s64"><use href="#icoC"/></svg><em>64</em></div>
+      <div class="s"><svg class="s48"><use href="#icoC"/></svg><em>48</em></div>
+      <div class="s"><svg class="s32"><use href="#icoC"/></svg><em>32</em></div>
+      <div class="s"><svg class="s16"><use href="#icoC"/></svg><em>16</em></div>
+    </div>
+    <div class="meta"><b>缩放策略：</b>数字固定 5 会显得奇怪，图标里反而不该出现具体数字；改成小勾或小点更稳。<br><b>风险：</b>太像计时器 / 游戏按钮，和"便签"的语义距离远。</div>
+  </section>
+</div>
+
+<div class="dark">
+  <div class="lbl">深色任务栏 / 暗壁纸下</div>
+  <div class="row">
+    <svg class="s48"><use href="#icoA"/></svg>
+    <svg class="s48"><use href="#icoB"/></svg>
+    <svg class="s48"><use href="#icoC"/></svg>
+    <span style="font-size:11.5px;color:#8b98b5">蓝色方砖有 1px 白色受光边，放在深色背景上不会糊成一团</span>
+  </div>
+</div>
+
+<div class="footer">托盘会单独出 16/32px 单色版（线稿勾 + 便签轮廓），避免在任务栏里和系统图标打架。</div>
+
+</body>
+</html>
