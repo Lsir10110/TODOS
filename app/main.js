@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 /*
  * 便签 TODO · 主进程
@@ -265,6 +265,11 @@ function applyBounds(target, opts) {
 
   // 窗口级补间默认开启：外壳弹簧，内容由渲染层"先淡出、晚淡入"配合。
   // 透明窗口在个别显卡上逐帧 setBounds 可能闪，可用 STICKY_ANIMATE=0 关掉。
+  if (opts && opts.instant) {
+    clearInterval(animTimer);
+    win.setBounds(t, false);
+    return;
+  }
   if (process.env.STICKY_ANIMATE === '0') {
     clearInterval(animTimer);
     win.setBounds(t, false);
@@ -500,16 +505,14 @@ function createWindow() {
     } catch (_) { /* ignore */ }
   });
 
-  const perfQuery = process.env.STICKY_PERF === '1'
-    ? {
-      query: Object.assign(
-        { perf: '1' },
-        process.env.STICKY_MORPHFX === '0' ? { nofx: '1' } : {},
-        process.env.STICKY_NOFADE === '1' ? { nofade: '1' } : {}
-      )
-    }
-    : undefined;
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), perfQuery);
+  const query = {};
+  if (process.env.STICKY_PERF === '1') query.perf = '1';
+  if (process.env.STICKY_MOTION2 !== '0') query.motion2 = '1';
+  if (process.env.STICKY_M2_SLOW) query.slow = String(process.env.STICKY_M2_SLOW);
+  if (process.env.STICKY_MORPHFX === '0') query.nofx = '1';
+  if (process.env.STICKY_NOFADE === '1') query.nofade = '1';
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'),
+    Object.keys(query).length ? { query } : undefined);
 
   win.once('ready-to-show', () => {
     if (!autoStarted) win.show();  // 开机自启：静默进托盘，不抢焦点
@@ -581,15 +584,78 @@ function createWindow() {
     win.webContents.once('did-finish-load', () => {
       setTimeout(async () => {
         const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const m2 = process.env.STICKY_MOTION2 !== '0';
+        const run = (code) => win.webContents.executeJavaScript(code);
+        const digest = async (tag) => {
+          if (!PERF) return;
+          try {
+            const d = await run('window.__perfDigest ? window.__perfDigest() : null');
+            if (d && d.n) console.log('[perf:m2] %s rAF n=%d p50=%sms p95=%sms max=%sms', tag, d.n, d.p50, d.p95, d.max);
+          } catch (_) { /* ignore */ }
+        };
         await sleep(1200);
-        setCollapsed(true, store.settings.mode || 'pill');
+        if (m2) {
+          console.log('[m2debug]', await run("JSON.stringify({ m2: typeof window.__motion2, cls: document.body.className, q: location.search })"));
+        }
+        if (m2) await run('window.__motion2 && window.__motion2.collapse(), true');
+        else setCollapsed(true, store.settings.mode || 'pill');
         await sleep(1500);
-        setCollapsed(false, store.settings.mode || 'pill');
+        await digest('collapse');
+        if (m2) console.log('[m2debug] after collapse bounds=%j collapsed=%s', win.getBounds(), collapsed);
+        if (m2) await run('window.__motion2 && window.__motion2.expand(), true');
+        else setCollapsed(false, store.settings.mode || 'pill');
         await sleep(1600);
+        await digest('expand');
+        if (m2) console.log('[m2debug] after expand bounds=%j collapsed=%s', win.getBounds(), collapsed);
         flushWrite();
         isQuitting = true;
         app.quit();
       }, 600);
+    });
+  }
+
+  // 开发辅助：STICKY_MOTIONSTRIP=目录 → MOTION2 收起/展开各逐帧 capturePage，供方案评审
+  if (process.env.STICKY_MOTIONSTRIP && process.env.STICKY_MOTION2 !== '0') {
+    const outDir = process.env.STICKY_MOTIONSTRIP;
+    win.webContents.once('did-finish-load', () => {
+      setTimeout(async () => {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const fsx = require('fs');
+        try { fsx.mkdirSync(outDir, { recursive: true }); } catch (_) { /* ignore */ }
+        const run = (code) => win.webContents.executeJavaScript(code);
+        console.log('[strip] url=%s slowProbe=%s', win.webContents.getURL(),
+          await run('JSON.stringify({ slow: window.__motion2 && window.__motion2.slow, cls: document.body.className })'));
+        const grab = async (tag, n, step) => {
+          const t0 = Date.now();
+          for (let i = 0; i < n; i++) {
+            await sleep(step);
+            try {
+              const img = await win.webContents.capturePage();
+              const ms = Date.now() - t0;
+              const size = img.getSize();
+              fsx.writeFileSync(path.join(outDir, `${tag}-${String(ms).padStart(4, '0')}ms.png`), img.toPNG());
+              if (i === 0) console.log('[strip] %s first=%dms size=%dx%d', tag, ms, size.width, size.height);
+            } catch (e) {
+              console.log('[strip] grab failed', String(e && e.message));
+            }
+          }
+        };
+        await sleep(900);
+        win.show();
+        win.focus();
+        try { await win.webContents.capturePage(); } catch (_) { /* warm up */ }
+        await sleep(200);
+        await run('window.__motion2 && window.__motion2.collapse(), true');
+        await grab('collapse', 12, 28);
+        await sleep(500);
+        await run('window.__motion2 && window.__motion2.expand(), true');
+        await grab('expand', 18, 28);
+        await sleep(300);
+        flushWrite();
+        console.log('STRIP_OK');
+        isQuitting = true;
+        app.quit();
+      }, 700);
     });
   }
 
@@ -1141,6 +1207,41 @@ ipcMain.handle('win:collapse', (e, payload) => {
 
 ipcMain.handle('win:set-mode', (e, m) => {
   setMode(m);
+  refreshTrayMenu();
+  return statePayload();
+});
+
+/* ---------------- MOTION2：书挡式窗口缩放 ----------------
+   渲染层在页面内把外壳从展开矩形缩到收起锚点，全程不动窗口；
+   只在动画开始/结束时各做一次 setBounds，把窗口"托住"外壳。
+   begin 只放大窗口、不发 state；end 落状态并瞬时收/放窗口。 */
+ipcMain.handle('motion2:begin', (e, payload) => {
+  if (!win || win.isDestroyed()) return { ok: false };
+  const m = payload && payload.mode;
+  mode = MODES.includes(m) ? m : mode;
+  collapsed = false;
+  win.setBounds(expandedRect(), false);
+  return { ok: true, bounds: win.getBounds() };
+});
+
+ipcMain.handle('motion2:end', (e, payload) => {
+  if (!win || win.isDestroyed()) return { ok: false };
+  const next = !!(payload && payload.collapsed);
+  const m = payload && payload.mode;
+  mode = MODES.includes(m) ? m : mode;
+
+  if (next) {
+    // 收起结束时窗口还是展开矩形：先据此记住展开位置
+    const b = win.getBounds();
+    sessionBounds = { x: b.x, y: b.y };
+    if (store.settings.rememberPosition !== false) store.settings.bounds = sessionBounds;
+  }
+  collapsed = next;
+  applyBounds(next ? collapsedRect(mode) : expandedRect(), { instant: true });
+  store.settings.collapsed = collapsed;
+  store.settings.mode = mode;
+  scheduleWrite();
+  sendState();
   refreshTrayMenu();
   return statePayload();
 });

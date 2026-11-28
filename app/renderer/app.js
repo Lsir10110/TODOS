@@ -142,8 +142,19 @@
   /* ---------------- 形态 ---------------- */
   let morphTimer = 0;
   let pendingRender = false;
-  const MORPH_FX = !new URLSearchParams(location.search).has('nofx');
-  const NO_FADE = new URLSearchParams(location.search).has('nofade');
+  const QUERY = new URLSearchParams(location.search);
+  const MORPH_FX = !QUERY.has('nofx');
+  const NO_FADE = QUERY.has('nofade');
+  const MOTION2 = QUERY.has('motion2');
+  const M2_SLOW = Math.max(1, Math.min(8, Number(QUERY.get('slow') || 1) || 1));
+  // 几何与主进程保持一致（DIP）：展开 320×452，药丸 274×52，圆钮 56×56 锚右下
+  const M2_EXPANDED = { left: 0, top: 0, width: 320, height: 452 };
+  const M2_SHAPES = {
+    pill: { left: 0, top: 0, width: 274, height: 52 },
+    orb: { left: 264, top: 396, width: 56, height: 56 }
+  };
+  if (MOTION2) document.body.classList.add('m2');
+  if (MOTION2 && M2_SLOW > 1) document.body.classList.add('m2-slow');
 
   function beginMorph(ms) {
     if (MORPH_FX) document.body.classList.add('morphing');
@@ -155,8 +166,98 @@
     }, ms);
   }
 
+  /* MOTION2：外壳在页面里变形，窗口只在首尾各 setBounds 一次 */
+  function m2Floater() { return $('#floater'); }
+  function m2Set(g) {
+    const f = m2Floater();
+    if (!f) return;
+    f.style.left = g.left + 'px';
+    f.style.top = g.top + 'px';
+    f.style.width = g.width + 'px';
+    f.style.height = g.height + 'px';
+  }
+  function m2Clear() {
+    const f = m2Floater();
+    if (!f) return;
+    f.style.left = f.style.top = f.style.width = f.style.height = '';
+  }
+  function m2Spring(from, to, dur, expand, done) {
+    const f = m2Floater();
+    const t0 = performance.now();
+    const zeta = expand ? 0.9 : 1.0;
+    const omega = (expand ? 14 : 19) / M2_SLOW;
+    function frame() {
+      const k = Math.min(1, (performance.now() - t0) / M2_SLOW / dur);
+      let e;
+      if (zeta >= 0.999) {
+        e = 1 - Math.exp(-omega * k) * (1 + omega * k);
+      } else {
+        const wd = omega * Math.sqrt(1 - zeta * zeta);
+        const decay = Math.exp(-zeta * omega * k);
+        e = 1 - decay * (Math.cos(wd * k) + (zeta * omega / wd) * Math.sin(wd * k));
+      }
+      e = Math.max(0, Math.min(1.008, e));
+      if (f) {
+        f.style.left = (from.left + (to.left - from.left) * e).toFixed(2) + 'px';
+        f.style.top = (from.top + (to.top - from.top) * e).toFixed(2) + 'px';
+        f.style.width = (from.width + (to.width - from.width) * e).toFixed(2) + 'px';
+        f.style.height = (from.height + (to.height - from.height) * e).toFixed(2) + 'px';
+      }
+      if (k >= 1) done();
+      else requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function m2Collapse() {
+    if (view.collapsed) return;
+    const shape = M2_SHAPES[view.mode] || M2_SHAPES.pill;
+    view.collapsed = true;
+    closeSheets();
+    document.body.classList.add('is-collapsed', 'm2-anim');
+    m2Set(M2_EXPANDED);
+    if (window.__perfMark) window.__perfMark();
+    // 这 300ms 窗口保持 320×452，外壳在页面里收到药丸/圆钮
+    m2Spring(M2_EXPANDED, shape, 300, false, async () => {
+      try { if (api) await api.motion2End({ collapsed: true, mode: view.mode }); } catch (_) { /* ignore */ }
+      m2Clear();
+      document.body.classList.remove('m2-anim');
+    });
+  }
+
+  async function m2Expand() {
+    if (!view.collapsed) return;
+    const shape = M2_SHAPES[view.mode] || M2_SHAPES.pill;
+    view.collapsed = false;
+    document.body.classList.add('m2-anim');
+    m2Set(shape);
+    // 先把窗口瞬时放大到 320×452（外壳仍在右下/左上小尺寸），再在页面里长出来
+    try { if (api) await api.motion2Begin({ mode: view.mode }); } catch (_) { /* ignore */ }
+    if (window.__perfMark) window.__perfMark();
+    m2Spring(shape, M2_EXPANDED, 460, true, async () => {
+      document.body.classList.remove('is-collapsed');
+      document.body.classList.remove('m2-anim');
+      m2Clear();
+      try { if (api) await api.motion2End({ collapsed: false, mode: view.mode }); } catch (_) { /* ignore */ }
+    });
+  }
+
+  if (MOTION2) {
+    window.__motion2 = {
+      collapse: () => { m2Collapse(); return true; },
+      expand: () => { m2Expand(); return true; },
+      slow: M2_SLOW,
+      digest: () => (window.__perfDigest ? window.__perfDigest() : null)
+    };
+  }
+
   function setCollapsed(next) {
     if (view.collapsed === next) return;
+    if (MOTION2 && view.mode !== 'rail' && api && api.motion2Begin) {
+      if (next) m2Collapse();
+      else m2Expand();
+      return;
+    }
     view.collapsed = next;
 
     // 先切 DOM 再改窗口尺寸：避免中间一帧把 320 宽的面板塞进 274 的窗口
