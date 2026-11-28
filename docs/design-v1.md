@@ -285,7 +285,11 @@ const top = clamp(wa.y + ratio * wa.height - 66, wa.y + M, wa.y + wa.height - 13
     "showInTaskbar": false,
     "rememberPosition": true,
     "railSide": "right",
-    "railRatio": 0.5
+    "railRatio": 0.5,
+    "hotkey": "Alt+Space",
+    "lastDialogDir": "",
+    "autostart": false,
+    "notifyAllDone": true
   },
   "window": { "expanded": { "x": 1200, "y": 160, "w": 320, "h": 452 } },
   "tasks": [
@@ -405,7 +409,8 @@ Windows 对"解压目录 rename"的文件锁问题。
 | `STICKY_UITEST=1` | 打开设置页，用真实 `sendInputEvent` 点「返回」，回归拖拽区吞点击的问题 |
 | `STICKY_SHOT=目录` | 依次截取展开态、设置页与三种收起态 PNG 到该目录，然后退出（截图会铺渐变底避免透明像素发黑） |
 | `STICKY_DESK=文件.png` | 用 `desktopCapturer` 截一张含桌面合成的窗口图，检查真实透视观感 |
-| `STICKY_SELFTEST=1` | 从渲染层走真实 IPC，校验 320×452 / 56×56 / 12×132 几何、`store:save` 落盘、导入清洗，8 项全 PASS 才退出 |
+| `STICKY_SELFTEST=1` | 从渲染层走真实 IPC，校验三形态几何、`store:save` 落盘、导入清洗、目录记忆、热键、开机自启拒绝逻辑，19 项全 PASS 才退出 |
+| `STICKY_AUTOTEST=1` | 仅打包后：写一次登录项、读回、再撤销，验证开机自启链路后退出 |
 | `STICKY_DATA_DIR=目录` | 数据目录改道，便于用演示数据截图或自检，不污染 `%APPDATA%\StickyTodo` |
 
 ### 7.6 实现要点与设计稿的差异
@@ -423,7 +428,9 @@ Windows 对"解压目录 rename"的文件锁问题。
 - **图标（v0.1.4）**：`assets/icon.ico` 含 16–256 七个尺寸，≤32px 用简化 SVG（去横线、加粗勾）单独出图；托盘用 `tray-16/32.png` 单色线稿。生成脚本 `scripts/make-icons.js` 用 Electron 的 canvas 把 SVG 栅格化后手写 ICO 容器，不引入 sharp 等依赖；
 - **实测截图**：`shots/preview.png`（四形态对比）与 `shots/shot-*.png`（单张），由 `STICKY_SHOT` 从真实 Electron 窗口截取，非设计稿；`shots/glass-desktop.png`、`shots/glass-corner-*.png` 是原生玻璃实验的历史证据（功能已移除）；
 - **边缘条可拖**：不再固定在屏幕右缘。拖动时渲染层把屏幕坐标发给主进程，主进程按"指针落在屏幕哪一半"决定吸附左/右缘，按 `y` 换算 `railRatio`，上下夹在 `RAIL_MARGIN=16px` 内；跨边时只发一个轻量 `win:rail-side` 事件让 CSS 翻转圆角，松手才落盘；
-- **自动回归**：`STICKY_SELFTEST=1` 从渲染层调 `window.api` 走完整 IPC，覆盖三形态尺寸、展开还原、边缘条左右吸附、保存落盘、导入清洗 11 项断言，当前全部 PASS；`STICKY_UITEST=1` 用真实鼠标事件回归设置页「返回」按钮（拖拽区吞点击的坑），同样 PASS。
+- **开机自启（v0.1.6）**：设置开关写 Windows 登录项（`app.setLoginItemSettings`）。便携版每次运行都会解压到临时目录，所以登录项必须用 `PORTABLE_EXECUTABLE_FILE` 里的原始 exe 路径，而不是 `process.execPath`；附加 `--autostart` 参数让启动后静默进托盘、不抢焦点。启动时以系统登录项的实际状态为准回写 settings（用户可能在任务管理器里关过）；开发模式下开关明确拒绝并提示；
+- **全部完成通知（v0.1.6）**：`store:save` 里比较保存前后的待办数量，`>0 → 0` 时发一条 `Notification`；需要 `app.setAppUserModelId('com.local.stickytodo')` 系统才认这条 toast。默认开启，可在设置里关；点击通知会显示并聚焦窗口；
+- **自动回归**：`STICKY_SELFTEST=1` 从渲染层调 `window.api` 走完整 IPC，覆盖三形态尺寸、展开还原、边缘条左右吸附、保存落盘、导入清洗、目录记忆、热键、开机自启在开发模式下的拒绝，共 19 项断言，当前全部 PASS；`STICKY_UITEST=1` 用真实鼠标事件回归设置页「返回」按钮与热键录制、开机自启开关，同样 PASS。
 
 ### 7.7 风险与对策
 

@@ -23,11 +23,13 @@
     alwaysOnTop: true,
     showInTaskbar: false,
     rememberPosition: true,
-    hotkey: 'Alt+Space'
+    hotkey: 'Alt+Space',
+    autostart: false,
+    notifyAllDone: true
   };
 
   let S = { tasks: [], archived: [], settings: Object.assign({}, DEFAULTS) };
-  let view = { collapsed: false, mode: 'pill', storeFile: '', hotkey: 'Alt+Space', hotkeyOk: true };
+  let view = { collapsed: false, mode: 'pill', storeFile: '', hotkey: 'Alt+Space', hotkeyOk: true, autostart: false, autostartSupported: false };
   let booted = false;
 
   /* ---------------- 小工具 ---------------- */
@@ -559,13 +561,28 @@
 
     // 窗口开关
     $$('.sw-track').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const k = btn.dataset.switch;
+        // 开机自启要写系统登录项，成败由主进程返回，失败时开关保持原状
+        if (k === 'autostart') {
+          if (!api || !api.setAutostart) return;
+          const next = !btn.classList.contains('on');
+          const r = await api.setAutostart(next);
+          if (!r || !r.ok) {
+            toast((r && r.error) || '无法设置开机自启');
+            return;
+          }
+          S.settings.autostart = !!r.autostart;
+          btn.classList.toggle('on', !!r.autostart);
+          toast(r.autostart ? '已开启开机自启' : '已关闭开机自启');
+          return;
+        }
         const val = !S.settings[k];
         S.settings[k] = val;
         btn.classList.toggle('on', val);
         persist();
         if (k === 'rememberPosition') toast(val ? '已开启位置记忆' : '已关闭位置记忆');
+        if (k === 'notifyAllDone') toast(val ? '已开启全部完成提醒' : '已关闭全部完成提醒');
       });
     });
 

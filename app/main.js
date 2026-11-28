@@ -14,7 +14,7 @@
  */
 
 const {
-  app, BrowserWindow, ipcMain, Tray, Menu, globalShortcut,
+  app, BrowserWindow, ipcMain, Tray, Menu, globalShortcut, Notification,
   nativeImage, screen, shell, desktopCapturer, dialog
 } = require('electron');
 const fs = require('fs');
@@ -41,6 +41,9 @@ const RAIL_MARGIN = 16;               // 边缘条离屏幕上下边的安全距
 const MODES = ['pill', 'orb', 'rail'];
 const FALLBACK_HOTKEY = 'Control+Alt+Space';  // 用户热键被占用时的兜底
 let hotkeyRegistered = false;
+const APP_USER_MODEL_ID = 'com.local.stickytodo';
+const AUTOSTART_ARG = '--autostart';          // 开机自启时附加参数：静默启动、不抢焦点
+const autoStarted = process.argv.includes(AUTOSTART_ARG);
 
 const DEFAULTS = {
   version: 1,
@@ -58,7 +61,9 @@ const DEFAULTS = {
     railSide: 'right',        // 边缘条停靠侧：left / right
     railRatio: 0.5,           // 边缘条中心在屏幕工作区高度上的比例
     hotkey: 'Alt+Space',      // 显示 / 隐藏全局热键（用户可改）
-    lastDialogDir: ''         // 导入/导出上次使用的目录（路径失效时自动回退）
+    lastDialogDir: '',        // 导入/导出上次使用的目录（路径失效时自动回退）
+    autostart: false,         // 开机自启（打包后由登录项决定，开发模式不可用）
+    notifyAllDone: true       // 清单全部勾完时弹一条系统通知
   }
 };
 
@@ -100,6 +105,8 @@ function readStore() {
     settings.hotkey = typeof settings.hotkey === 'string' && settings.hotkey.trim()
       ? settings.hotkey.trim().slice(0, 60)
       : FALLBACK_HOTKEY;
+    settings.autostart = !!settings.autostart;
+    settings.notifyAllDone = settings.notifyAllDone !== false;
     return {
       version: 1,
       tasks: Array.isArray(data.tasks) ? data.tasks : [],
@@ -275,6 +282,8 @@ function statePayload() {
     railSide: (store && store.settings && store.settings.railSide) === 'left' ? 'left' : 'right',
     hotkey: (store && store.settings && store.settings.hotkey) || FALLBACK_HOTKEY,
     hotkeyOk: hotkeyRegistered,
+    autostart: !!(store && store.settings && store.settings.autostart),
+    autostartSupported: app.isPackaged,
     dataDir: APP_DIR,
     storeFile: STORE_FILE
   };
@@ -318,6 +327,67 @@ function applyHotkey(accel, opts) {
   hotkeyRegistered = !!ok;
   refreshTrayMenu();
   return ok;
+}
+
+/* ---------------- 开机自启 / 完成通知 ---------------- */
+// 便携版每次启动会解压到临时目录，process.execPath 指向临时副本，不能写进登录项。
+// electron-builder 的 portable 目标会把原始 exe 路径放进 PORTABLE_EXECUTABLE_FILE。
+function autostartExe() {
+  return process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+}
+
+function autostartInfo() {
+  if (!app.isPackaged) return { supported: false, enabled: false };
+  try {
+    // Windows 下 getLoginItemSettings 需要带上注册时写入的 args 才能匹配到同一条目
+    const s = app.getLoginItemSettings({ path: autostartExe(), args: [AUTOSTART_ARG] });
+    return { supported: true, enabled: !!s.openAtLogin };
+  } catch (e) {
+    console.warn('[autostart] read failed:', e && e.message);
+    return { supported: false, enabled: false };
+  }
+}
+
+function applyAutostart(enabled) {
+  if (!app.isPackaged) {
+    return { ok: false, supported: false, autostart: false, error: '开发模式下不可用，打包后生效' };
+  }
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: !!enabled,
+      path: autostartExe(),
+      args: enabled ? [AUTOSTART_ARG] : []
+    });
+    const info = autostartInfo();
+    store.settings.autostart = info.enabled;
+    scheduleWrite();
+    sendState();
+    return { ok: true, supported: true, autostart: info.enabled };
+  } catch (e) {
+    return {
+      ok: false, supported: true,
+      autostart: !!store.settings.autostart,
+      error: '写入开机启动项失败：' + (e && e.message ? e.message : e)
+    };
+  }
+}
+
+function notifyAllDone() {
+  try {
+    if (!store || !store.settings || store.settings.notifyAllDone === false) return;
+    if (!Notification.isSupported()) return;
+    const n = new Notification({
+      title: '今天的任务全部完成',
+      body: '清单清空了，休息一下 ☕',
+      silent: false
+    });
+    n.on('click', () => {
+      if (win && !win.isDestroyed()) { win.show(); win.focus(); }
+    });
+    n.show();
+  } catch (e) {
+    console.warn('[notify] failed:', e && e.message);
+  }
 }
 
 /* ---------------- 窗口 ---------------- */
@@ -381,7 +451,7 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 
   win.once('ready-to-show', () => {
-    win.show();
+    if (!autoStarted) win.show();  // 开机自启：静默进托盘，不抢焦点
     sendState();
   });
 
@@ -416,6 +486,9 @@ function createWindow() {
           await win.webContents.executeJavaScript("document.getElementById('btnOpenSettings').click(); true");
           await sleep(650);
           await shot('shot-settings');
+          await win.webContents.executeJavaScript("document.querySelector('#settings .sheet-body').scrollTop = 250; true");
+          await sleep(320);
+          await shot('shot-settings-window');
           await win.webContents.executeJavaScript("document.querySelector('#settings .sheet-body').scrollTop = 430; true");
           await sleep(320);
           await shot('shot-settings-keys');
@@ -510,6 +583,12 @@ function createWindow() {
           check('hotkey-invalid', registerAccel('Bogus+Key') === false);
           store.settings.hotkey = origHotkey;
           check('hotkey-restore', applyHotkey(origHotkey, { fallback: true }) === true);
+          // 开机自启：开发模式必须明确拒绝并给出原因；完成通知默认开启
+          const as = applyAutostart(true);
+          if (!app.isPackaged) {
+            check('autostart-dev-unsupported', as.ok === false && as.supported === false && !!as.error);
+          }
+          check('notify-default', store.settings.notifyAllDone === true);
         } catch (err) {
           check('exception', false, err && err.message);
         }
@@ -546,6 +625,13 @@ function createWindow() {
           await sleep(300);
           const hotkeyBack = globalShortcut.isRegistered('Alt+Space');
           const hotkeyOk = recording && /Ctrl \+ Alt \+ K/.test(hotkeyText) && hotkeySet && hotkeyBack;
+          // 开机自启：开发模式下点开关应提示原因且保持关闭
+          await run("document.querySelector('[data-switch=\"autostart\"]').click(); true");
+          await sleep(350);
+          const autoToast = await run("document.getElementById('toast').textContent");
+          const autoOn = await run("document.querySelector('[data-switch=\"autostart\"]').classList.contains('on')");
+          console.log('[uitest] autostart toast=', autoToast, 'on=', autoOn);
+          const autostartOk = !autoOn && /开发模式/.test(autoToast);
           const rect = await run("(() => { const r = document.getElementById('closeSettings').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height }; })()");
           const hit = await run("(() => { const r = document.getElementById('closeSettings').getBoundingClientRect(); const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return el ? (el.id || el.className || el.tagName) : 'null'; })()");
           const before = await run("document.getElementById('settings').className");
@@ -557,7 +643,7 @@ function createWindow() {
           console.log('[uitest] after=', after);
           const sheetClosed = before.includes('open') && !after.includes('open');
           const cursorOk = cursor.length === 2 && cursor.every((c) => c === 'pointer');
-          console.log(sheetClosed && cursorOk && hotkeyOk ? 'UITEST_PASS' : 'UITEST_FAIL');
+          console.log(sheetClosed && cursorOk && hotkeyOk && autostartOk ? 'UITEST_PASS' : 'UITEST_FAIL');
         } catch (err) {
           console.error('[uitest]', err);
         }
@@ -790,6 +876,7 @@ ipcMain.handle('store:load', () => ({
 
 ipcMain.handle('store:save', (e, payload) => {
   if (!payload) return { ok: false };
+  const pendingBefore = store.tasks.length;
   if (Array.isArray(payload.tasks)) store.tasks = payload.tasks;
   if (Array.isArray(payload.archived)) store.archived = payload.archived;
   if (payload.settings) {
@@ -809,6 +896,8 @@ ipcMain.handle('store:save', (e, payload) => {
   }
   store.settings.mode = mode;
   store.settings.collapsed = collapsed;
+  // 最后一条待办被勾掉/删除时发一条系统通知（设置里可关）
+  if (pendingBefore > 0 && store.tasks.length === 0) notifyAllDone();
   scheduleWrite();
   return { ok: true };
 });
@@ -1055,6 +1144,7 @@ ipcMain.on('win:drag-end', () => {
 ipcMain.on('win:hide', () => { if (win) win.hide(); });
 ipcMain.on('app:quit', () => { isQuitting = true; app.quit(); });
 ipcMain.handle('app:reveal-data', () => { ensureDir(); shell.openPath(APP_DIR); return true; });
+ipcMain.handle('app:set-autostart', (e, enabled) => applyAutostart(!!enabled));
 
 /* ---------------- 生命周期 ---------------- */
 const gotLock = app.requestSingleInstanceLock();
@@ -1066,7 +1156,15 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
+    // Windows 通知需要显式 AppUserModelID，否则 toast 会被系统忽略
+    try { app.setAppUserModelId(APP_USER_MODEL_ID); } catch (e) { /* ignore */ }
     store = readStore();
+    // 开机自启以系统登录项为准（用户可能在任务管理器里关过）
+    const asInfo = autostartInfo();
+    if (asInfo.supported && store.settings.autostart !== asInfo.enabled) {
+      store.settings.autostart = asInfo.enabled;
+      scheduleWrite();
+    }
     // 关掉「记住位置」后，下次启动不沿用旧坐标
     if (store.settings.rememberPosition === false) {
       store.settings.bounds = null;
@@ -1077,6 +1175,21 @@ if (!gotLock) {
     }
     createWindow();
     createTray();
+
+    // 开发辅助：STICKY_AUTOTEST=1（仅打包后）→ 写一次登录项、读回、再撤销，验证注册链路
+    if (process.env.STICKY_AUTOTEST === '1' && app.isPackaged) {
+      setTimeout(() => {
+        const on = applyAutostart(true);
+        const readOn = autostartInfo().enabled;
+        const off = applyAutostart(false);
+        const readOff = autostartInfo().enabled;
+        console.log('AUTOTEST on=' + JSON.stringify(on), 'read=' + readOn, 'off=' + JSON.stringify(off), 'read2=' + readOff, 'autoStarted=' + autoStarted);
+        console.log(on.ok && readOn && off.ok && !readOff ? 'AUTOTEST_PASS' : 'AUTOTEST_FAIL');
+        flushWrite();
+        isQuitting = true;
+        app.quit();
+      }, 1800);
+    }
 
     // 用户配置的热键优先；被占用则退到 Control+Alt+Space
     applyHotkey(store.settings.hotkey || FALLBACK_HOTKEY, { fallback: true });

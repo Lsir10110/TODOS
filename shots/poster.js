@@ -11,8 +11,9 @@ app.whenReady().then(async () => {
     show: true,
     frame: false,
     resizable: false,
+    alwaysOnTop: true,
     backgroundColor: '#eef2fa',
-    webPreferences: { contextIsolation: true, nodeIntegration: false }
+    webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false }
   });
   await win.loadFile(path.join(__dirname, 'poster.html'));
   await new Promise((r) => setTimeout(r, 900));

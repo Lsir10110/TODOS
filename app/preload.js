@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('api', {
   exportList: () => ipcRenderer.invoke('list:export'),
   importList: () => ipcRenderer.invoke('list:import'),
   setHotkey: (accel) => ipcRenderer.invoke('hotkey:set', accel),
+  setAutostart: (on) => ipcRenderer.invoke('app:set-autostart', on),
 
   onState: (cb) => ipcRenderer.on('win:state', (_e, s) => cb(s)),
   onOpenSettings: (cb) => ipcRenderer.on('app:open-settings', () => cb())

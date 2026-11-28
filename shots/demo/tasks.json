@@ -12,43 +12,40 @@
     "railSide": "right",
     "railRatio": 0.5,
     "hotkey": "Alt+Space",
-    "lastDialogDir": ""
+    "lastDialogDir": "",
+    "autostart": false,
+    "notifyAllDone": true
   },
   "tasks": [
     {
       "id": "t_1795744800000",
       "text": "整理周会纪要，发给产品组",
       "p": 1,
-      "createdAt": 1795744800000,
-      "order": 0
+      "at": 1795744800000
     },
     {
       "id": "t_1795744860000",
       "text": "把悬浮窗的收起动画调到 420ms",
       "p": 0,
-      "createdAt": 1795744860000,
-      "order": 1
+      "at": 1795744860000
     },
     {
       "id": "t_1795744920000",
       "text": "看 desk-todo 的托盘实现",
       "p": 0,
-      "createdAt": 1795744920000,
-      "order": 2
+      "at": 1795744920000
     },
     {
       "id": "t_1795744980000",
       "text": "给 README 补一张形态对照图",
       "p": 0,
-      "createdAt": 1795744980000,
-      "order": 3
+      "at": 1795744980000
     },
     {
       "id": "t_1795745040000",
       "text": "确认 Alt+Space 会不会被占用",
       "p": 0,
-      "createdAt": 1795745040000,
-      "order": 4
+      "at": 1795745040000
     }
   ],
   "archived": [
