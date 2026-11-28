@@ -162,9 +162,12 @@ app/
 | `STICKY_DATA_DIR=目录` | 数据目录改道，避免污染真实数据 |
 | `STICKY_ANIMATE=0` | 关闭窗口弹簧补间（默认开启；个别显卡上透明窗逐帧改尺寸会闪，可临时关掉） |
 | `STICKY_AUTOTEST=1` | 仅打包后：写一次开机登录项、读回、撤销，验证注册链路后退出 |
+| `STICKY_PERF=1` | 打印每次 setBounds 耗时、rAF 帧间隔（p50/p95/max）与 DPI 缩放 |
+| `STICKY_MOTIONTEST=1` | 配合 PERF：启动后自动收起/展开各一次再退出，用于对比动效 |
 
 ## 参考与许可
 
 - 窗口骨架、存储与托盘的实现思路来自 [juipper/desk-todo](https://github.com/juipper/desk-todo)（MIT）。
 - 图标由 `scripts/make-icons.js` 从内联 SVG 生成（`icon.ico` 多尺寸 + `icon.png` + `tray-*.png`），不依赖外部素材。
+
 

@@ -241,6 +241,19 @@ function collapsedRect(which) {
   };
 }
 
+const PERF = process.env.STICKY_PERF === '1';
+function perfStats(list) {
+  if (!list.length) return { n: 0, p50: 0, p95: 0, max: 0 };
+  const a = list.slice().sort((x, y) => x - y);
+  const q = (p) => a[Math.min(a.length - 1, Math.floor(a.length * p))];
+  return {
+    n: a.length,
+    p50: Math.round(q(0.5) * 100) / 100,
+    p95: Math.round(q(0.95) * 100) / 100,
+    max: Math.round(a[a.length - 1] * 100) / 100
+  };
+}
+
 function applyBounds(target, opts) {
   if (!win || win.isDestroyed()) return;
   const t = {
@@ -250,7 +263,7 @@ function applyBounds(target, opts) {
     height: Math.round(target.height)
   };
 
-  // 窗口级补间默认开启：外壳 560/380ms 弹簧，内容由渲染层"先淡出、晚淡入"配合。
+  // 窗口级补间默认开启：外壳弹簧，内容由渲染层"先淡出、晚淡入"配合。
   // 透明窗口在个别显卡上逐帧 setBounds 可能闪，可用 STICKY_ANIMATE=0 关掉。
   if (process.env.STICKY_ANIMATE === '0') {
     clearInterval(animTimer);
@@ -258,15 +271,21 @@ function applyBounds(target, opts) {
     return;
   }
   const expand = !!(opts && opts.expand);
-  const dur = expand ? 520 : 360;
-  const zeta = expand ? 0.84 : 1.0;   // 展开轻微回弹，收起临界阻尼不晃
-  const omega = expand ? 13 : 17;
+  const dur = expand ? 460 : 300;
+  const zeta = expand ? 0.9 : 1.0;    // 展开轻微回弹，收起临界阻尼不晃
+  const omega = expand ? 14 : 19;
+  const perfDurs = [];
+  const perfTicks = [];
+  if (PERF) {
+    try { win.webContents.executeJavaScript('window.__perfMark && window.__perfMark()'); } catch (_) { /* ignore */ }
+  }
   clearInterval(animTimer);
   const from = win.getBounds();
   const t0 = Date.now();
   animTimer = setInterval(() => {
     if (!win || win.isDestroyed()) { clearInterval(animTimer); return; }
-    const k = Math.min(1, (Date.now() - t0) / dur);
+    const now = Date.now();
+    const k = Math.min(1, (now - t0) / dur);
     let e;
     if (zeta >= 0.999) {
       e = 1 - Math.exp(-omega * k) * (1 + omega * k);
@@ -276,13 +295,34 @@ function applyBounds(target, opts) {
       e = 1 - decay * (Math.cos(wd * k) + (zeta * omega / wd) * Math.sin(wd * k));
     }
     e = Math.max(0, Math.min(1.008, e));
-    win.setBounds({
+    const frame = {
       x: Math.round(from.x + (t.x - from.x) * e),
       y: Math.round(from.y + (t.y - from.y) * e),
       width: Math.round(from.width + (t.width - from.width) * e),
       height: Math.round(from.height + (t.height - from.height) * e)
-    }, false);
-    if (k >= 1) { clearInterval(animTimer); win.setBounds(t, false); }
+    };
+    if (PERF) {
+      const b0 = performance.now();
+      win.setBounds(frame, false);
+      perfDurs.push(performance.now() - b0);
+      perfTicks.push(now - t0);
+    } else {
+      win.setBounds(frame, false);
+    }
+    if (k >= 1) {
+      clearInterval(animTimer);
+      win.setBounds(t, false);
+      if (PERF) {
+        const sb = perfStats(perfDurs);
+        win.webContents.executeJavaScript('window.__perfDigest ? window.__perfDigest() : null')
+          .then((raf) => {
+            console.log('[perf] morph=%s dur=%dms  setBounds: n=%d p50=%sms p95=%sms max=%sms  span=%sms',
+              expand ? 'expand' : 'collapse', dur, sb.n, sb.p50, sb.p95, sb.max, (now - t0));
+            if (raf) console.log('[perf] rAF: n=%d p50=%sms p95=%sms max=%sms', raf.n, raf.p50, raf.p95, raf.max);
+          })
+          .catch(() => {});
+      }
+    }
   }, 16);
 }
 
@@ -460,7 +500,16 @@ function createWindow() {
     } catch (_) { /* ignore */ }
   });
 
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  const perfQuery = process.env.STICKY_PERF === '1'
+    ? {
+      query: Object.assign(
+        { perf: '1' },
+        process.env.STICKY_MORPHFX === '0' ? { nofx: '1' } : {},
+        process.env.STICKY_NOFADE === '1' ? { nofade: '1' } : {}
+      )
+    }
+    : undefined;
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), perfQuery);
 
   win.once('ready-to-show', () => {
     if (!autoStarted) win.show();  // 开机自启：静默进托盘，不抢焦点
@@ -524,6 +573,23 @@ function createWindow() {
         isQuitting = true;
         app.quit();
       }, 1500);
+    });
+  }
+
+  // 开发辅助：STICKY_MOTIONTEST=1 → 自动收起/展开各一次，配合 STICKY_PERF=1 采样
+  if (process.env.STICKY_MOTIONTEST === '1') {
+    win.webContents.once('did-finish-load', () => {
+      setTimeout(async () => {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        await sleep(1200);
+        setCollapsed(true, store.settings.mode || 'pill');
+        await sleep(1500);
+        setCollapsed(false, store.settings.mode || 'pill');
+        await sleep(1600);
+        flushWrite();
+        isQuitting = true;
+        app.quit();
+      }, 600);
     });
   }
 
@@ -1192,6 +1258,10 @@ if (!gotLock) {
       sessionBounds = { x: b.x, y: b.y };
     }
     createWindow();
+    if (PERF) {
+      const d = screen.getPrimaryDisplay();
+      console.log('[perf] scaleFactor=%s workArea=%dx%d', d.scaleFactor, d.workAreaSize.width, d.workAreaSize.height);
+    }
     createTray();
 
     // 开发辅助：STICKY_AUTOTEST=1（仅打包后）→ 写一次登录项、读回、再撤销，验证注册链路
@@ -1223,3 +1293,4 @@ if (!gotLock) {
   // 交给托盘控制，不随窗口关闭退出
   app.on('window-all-closed', () => { });
 }
+

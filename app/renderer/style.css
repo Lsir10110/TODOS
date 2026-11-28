@@ -73,6 +73,22 @@ body.shot{background:linear-gradient(155deg,#dfe8fa 0%,#e8e3f6 45%,#f7e2ec 100%)
 }
 body.is-collapsed .floater::after{opacity:.45}
 
+/* 变形期降级：逐帧改窗尺寸时，模糊/噪点/高光/大投影都会让每帧重新栅格化。
+   这几样只在静止时才有意义，动画的 300–500ms 里先关掉。 */
+body.morphing .floater{
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+  box-shadow:
+    inset 1px 1px 0 rgba(255,255,255,.85),
+    inset -1px -1px 0 rgba(43,51,70,.06),
+    0 10px 26px -16px rgba(58,74,110,.40);
+  background:linear-gradient(145deg,rgba(var(--gt),.94) 0%,rgba(var(--gt),.90) 100%);
+}
+body.morphing .floater::before,
+body.morphing .floater::after{display:none}
+/* 收起时内容立即退场（对照组）：面板不再参与逐帧重排 */
+body.instant-collapse .panel{visibility:hidden;transition:none}
+
 /* ---------------- 展开面板 ---------------- */
 .panel{
   position:absolute;inset:0;z-index:1;

@@ -30,6 +30,28 @@
 
   let S = { tasks: [], archived: [], settings: Object.assign({}, DEFAULTS) };
   let view = { collapsed: false, mode: 'pill', storeFile: '', hotkey: 'Alt+Space', hotkeyOk: true, autostart: false, autostartSupported: false };
+
+  /* 仅在 STICKY_PERF=1（主进程以 ?perf=1 载入）时采集 rAF 间隔，供动效诊断 */
+  if (new URLSearchParams(location.search).has('perf')) {
+    const marks = [];
+    let base = performance.now();
+    const loop = (ts) => {
+      marks.push(ts);
+      if (marks.length > 6000) marks.splice(0, 3000);
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+    window.__perfMark = () => { base = performance.now(); };
+    window.__perfDigest = () => {
+      const ts = marks.filter((t) => t >= base);
+      const d = [];
+      for (let i = 1; i < ts.length; i++) d.push(ts[i] - ts[i - 1]);
+      if (!d.length) return { n: 0, p50: 0, p95: 0, max: 0 };
+      const a = d.slice().sort((x, y) => x - y);
+      const q = (p) => Math.round(a[Math.min(a.length - 1, Math.floor(a.length * p))] * 10) / 10;
+      return { n: a.length, p50: q(0.5), p95: q(0.95), max: q(1) };
+    };
+  }
   let booted = false;
 
   /* ---------------- 小工具 ---------------- */
@@ -118,6 +140,21 @@
   }
 
   /* ---------------- 形态 ---------------- */
+  let morphTimer = 0;
+  let pendingRender = false;
+  const MORPH_FX = !new URLSearchParams(location.search).has('nofx');
+  const NO_FADE = new URLSearchParams(location.search).has('nofade');
+
+  function beginMorph(ms) {
+    if (MORPH_FX) document.body.classList.add('morphing');
+    clearTimeout(morphTimer);
+    morphTimer = setTimeout(() => {
+      document.body.classList.remove('morphing');
+      document.body.classList.remove('instant-collapse');
+      if (pendingRender) { pendingRender = false; render(); }
+    }, ms);
+  }
+
   function setCollapsed(next) {
     if (view.collapsed === next) return;
     view.collapsed = next;
@@ -128,6 +165,8 @@
       document.body.classList.remove('peeking');
       closeSheets();
     }
+    beginMorph(next ? 360 : 520);
+    if (next && NO_FADE) document.body.classList.add('instant-collapse');
     if (api) {
       api.collapse({ collapsed: next, mode: view.mode }).then((st) => {
         if (st) applyGlass(S.settings.glass);
@@ -707,7 +746,8 @@
       }
       reflectSettings();
       applyGlass(S.settings.glass);
-      render();
+      if (document.body.classList.contains('morphing')) pendingRender = true;
+      else render();
     });
 
     api.onOpenSettings(() => {
