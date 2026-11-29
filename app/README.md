@@ -156,6 +156,10 @@ app/
 - 全局热键支持录制，但只接受「修饰键 + 字母 / 数字 / F1–F24」；与系统/输入法硬冲突的组合会被拒绝并保留旧键。
 - 开机自启只在打包后的 exe 里生效；便携版会把登录项指向原始 exe（`PORTABLE_EXECUTABLE_FILE`），而不是每次解压出来的临时副本。
 - 系统通知受 Windows「通知 / 专注助手」设置影响；被系统静音时不会弹出，但归档逻辑不受影响。
+- 在 Git Bash / MSYS 终端里启动 electron 时，如果环境里还留着 `PWD=/d/...` 这种 Unix 路径，
+  Electron 可能在 `requestSingleInstanceLock` 阶段原生崩溃（异常代码 `0x80000003`）。先
+  `unset PWD`（PowerShell 里 `Remove-Item Env:PWD`）再启动即可；从资源管理器双击运行不受影响。
+  这是开发终端的环境问题，不是应用逻辑。
 
 ## 关于动效（MOTION2）
 
