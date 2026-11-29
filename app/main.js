@@ -19,6 +19,9 @@ const {
 } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const TodoDates = require('./shared/dates');
+
+const STORE_VERSION = 2;
 
 /* ---------------- 数据目录 ---------------- */
 const APP_DIR = process.env.STICKY_DATA_DIR || path.join(app.getPath('appData'), 'StickyTodo');
@@ -72,7 +75,7 @@ function motionParams(expand) {
 }
 
 const DEFAULTS = {
-  version: 1,
+  version: STORE_VERSION,
   tasks: [],
   archived: [],
   settings: {
@@ -115,6 +118,40 @@ function ensureDir() {
   } catch (e) { /* ignore */ }
 }
 
+/* ---------------- 任务清洗（v2：待办必须有截止日期，归档保留历史日期） ---------------- */
+function normalizeTask(raw, archived) {
+  if (!raw || typeof raw !== 'object') return null;
+  const text = cleanText(raw.text);
+  if (!text) return null;
+  const id = cleanId(raw.id) ||
+    ((archived ? 'impa-' : 't-') + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+  const base = { id, text, p: raw.p ? 1 : 0 };
+  if (archived) {
+    return {
+      ...base,
+      due: TodoDates.cleanDue(raw.due, null),
+      doneAt: Number.isFinite(Number(raw.doneAt)) ? Number(raw.doneAt) : Date.now()
+    };
+  }
+  return {
+    ...base,
+    due: TodoDates.cleanDue(raw.due, TodoDates.todayStr()),
+    at: Number.isFinite(Number(raw.at)) ? Number(raw.at) : Date.now()
+  };
+}
+
+function normalizeList(list, archived) {
+  const out = [];
+  const seen = new Set();
+  for (const raw of Array.isArray(list) ? list : []) {
+    const t = normalizeTask(raw, archived);
+    if (!t || seen.has(t.id)) continue;
+    seen.add(t.id);
+    out.push(t);
+  }
+  return out;
+}
+
 function readStore() {
   try {
     const raw = fs.readFileSync(STORE_FILE, 'utf8');
@@ -141,9 +178,9 @@ function readStore() {
     settings.motionCollapse = clampNumber(settings.motionCollapse, 180, 700, 300);
     settings.motionBounce = clampNumber(settings.motionBounce, 0, 2.5, 0.8);
     return {
-      version: 1,
-      tasks: Array.isArray(data.tasks) ? data.tasks : [],
-      archived: Array.isArray(data.archived) ? data.archived : [],
+      version: STORE_VERSION,
+      tasks: normalizeList(data.tasks, false),
+      archived: normalizeList(data.archived, true),
       settings
     };
   } catch (e) {
@@ -154,7 +191,7 @@ function readStore() {
       }
     } catch (_) { /* ignore */ }
     return {
-      version: 1,
+      version: STORE_VERSION,
       tasks: [],
       archived: [],
       settings: { ...DEFAULTS.settings }
@@ -510,7 +547,6 @@ function notifyAllDone() {
 
 /* ---------------- 窗口 ---------------- */
 function createWindow() {
-  // 截图模式总是从展开态开始，避免上一轮残留的收起状态
   collapsed = process.env.STICKY_SHOT ? false : !!(store.settings && store.settings.collapsed);
   mode = process.env.STICKY_SHOT
     ? 'pill'
@@ -542,6 +578,7 @@ function createWindow() {
       spellcheck: false
     }
   });
+
 
   if (store.settings.alwaysOnTop) {
     try { win.setAlwaysOnTop(true, 'floating'); } catch (e) { /* ignore */ }
@@ -776,18 +813,32 @@ function createWindow() {
           await sleep(750);
           b = win.getBounds();
           check('expand-back', b.width === 320 && b.height === 452, JSON.stringify(b));
-          await run("window.api.save({tasks:[{id:'x1',text:'自检任务',p:1}],archived:[{id:'a9',text:'旧事',p:0,doneAt:1}],settings:{mode:'pill',theme:'mint',glass:70}})");
+          await run("window.api.save({tasks:[{id:'x1',text:'自检任务',p:1,due:'2026-12-05'},{id:'x2',text:'坏日期',p:0,due:'2026-02-31'}],archived:[{id:'a9',text:'旧事',p:0,due:'2026-12-01',doneAt:1}],settings:{mode:'pill',theme:'mint',glass:70}})");
           await sleep(700);
           const st = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'tasks.json'), 'utf8'));
-          check('save-tasks', st.tasks.length === 1 && st.tasks[0].text === '自检任务');
+          check('save-tasks', st.tasks.length === 2 && st.tasks[0].text === '自检任务' && st.tasks[1].text === '坏日期');
           check('save-archived', st.archived.length === 1);
           check('save-settings', st.settings.theme === 'mint' && st.settings.glass === 70);
+          const todayForTest = TodoDates.todayStr();
+          check('save-due',
+            st.version === 2 && st.tasks[0].text === '自检任务' && st.tasks[0].due === '2026-12-05' &&
+            st.tasks[1].due === todayForTest && st.archived[0].due === '2026-12-01');
+          const migrated = normalizeList([{ id: 'm1', text: '旧任务', p: 0 }], false);
+          check('store-migrate', migrated.length === 1 && migrated[0].due === todayForTest);
+          const loaded = await run('window.api.load()');
+          check('store-v2', loaded.version === 2 && loaded.tasks.every((t) => /^\d{4}-\d{2}-\d{2}$/.test(t.due)));
           const san = sanitizeList({
-            tasks: [{ id: 'k1', text: '  两个  空格 ', p: 1 }, { id: 'k1', text: 'dup' }, { text: '' }],
-            archived: [{ text: 'finished' }]
+            tasks: [
+              { id: 'k1', text: '  两个  空格 ', p: 1, due: '2026-12-05' },
+              { id: 'k1', text: 'dup' },
+              { text: '', due: '2026-01-01' },
+              { id: 'k2', text: '坏日期', due: '2026-02-31' }
+            ],
+            archived: [{ text: 'finished', due: '2026-12-01' }]
           });
           check('import-sanitize',
-            san.tasks.length === 1 && san.tasks[0].text === '两个 空格' && san.tasks[0].p === 1 && san.archived.length === 1);
+            san.tasks.length === 2 && san.tasks[0].text === '两个 空格' && san.tasks[0].p === 1 && san.archived.length === 1);
+          check('import-due', san.tasks[0].due === '2026-12-05' && san.tasks[1].due === todayForTest && san.archived[0].due === '2026-12-01');
           // 目录记忆：存在的目录原样保留；被删掉的目录清空并回退
           const tmpDir = path.join(app.getPath('temp'), 'sticky-dircheck-' + Date.now());
           fs.mkdirSync(tmpDir, { recursive: true });
@@ -1146,8 +1197,9 @@ ipcMain.handle('store:load', () => ({
 ipcMain.handle('store:save', (e, payload) => {
   if (!payload) return { ok: false };
   const pendingBefore = store.tasks.length;
-  if (Array.isArray(payload.tasks)) store.tasks = payload.tasks;
-  if (Array.isArray(payload.archived)) store.archived = payload.archived;
+  if (Array.isArray(payload.tasks)) store.tasks = normalizeList(payload.tasks, false);
+  if (Array.isArray(payload.archived)) store.archived = normalizeList(payload.archived, true);
+  store.version = STORE_VERSION;
   if (payload.settings) {
     const s = payload.settings;
     if (MODES.includes(s.mode)) mode = s.mode;
@@ -1204,6 +1256,7 @@ function sanitizeList(data) {
       id: cleanId(t.id) || ('imp-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
       text,
       p: t.p ? 1 : 0,
+      due: TodoDates.cleanDue(t.due, TodoDates.todayStr()),
       at: Number.isFinite(Number(t.at)) ? Number(t.at) : Date.now()
     });
   }
@@ -1215,6 +1268,7 @@ function sanitizeList(data) {
       id: cleanId(a.id) || ('impa-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
       text,
       p: a.p ? 1 : 0,
+      due: TodoDates.cleanDue(a.due, null),
       doneAt: Number.isFinite(Number(a.doneAt)) ? Number(a.doneAt) : Date.now()
     });
   }
@@ -1258,7 +1312,7 @@ ipcMain.handle('list:export', async () => {
     const payload = {
       app: 'sticky-todo',
       kind: 'todo-list',
-      version: 1,
+      version: STORE_VERSION,
       exportedAt: new Date().toISOString(),
       tasks: store.tasks,
       archived: store.archived
