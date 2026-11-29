@@ -1,7 +1,8 @@
-# 便签 TODO · StickyTodo v0.2.2
+# 便签 TODO · StickyTodo v0.2.3
 
 桌面小窗待办：平时收成一小条贴在桌面角落，点一下展开；勾选完成即归档，不再留在列表里。
 A 版玻璃 UI + **药丸条 / 圆钮 / 边缘条** 三种收起形态，可在设置或托盘里切换。
+每条待办带**截止日期**（默认今天），输入框和行内都能改期。
 
 实测效果（Electron 真实窗口截图，非设计稿）：[`../shots/preview.png`](../shots/preview.png)
 
@@ -40,6 +41,8 @@ npm.cmd run dist:portable  # 绿色单文件 → app/dist/sticky-todo.exe（每�
 | 展开态头部 | 拖动 | 移动窗口（原生拖动） |
 | 展开态头部 | 点 ⌄ | 收起成当前形态 |
 | 输入框 | 回车 / 右侧 `↵` 按钮 | 添加；结尾写 `!!` 标为重要 |
+| 输入框右侧日期胶囊 | 点击 | 选今天 / 明天 / 后天 / 自定义日期，决定新任务截止日 |
+| 任务行日期胶囊 | 点击 | 改期（今天任务胶囊默认隐藏，悬停该行显示） |
 | 任务行 | 点圆圈 | 打勾 → 行塌缩 → 归档（约 600ms，无弹窗） |
 | 任务行 | 悬停点 × | 删除 |
 | 药丸条 / 圆钮 | 拖动 | 移动；松手位置换算回展开位置 |
@@ -59,7 +62,8 @@ npm.cmd run dist:portable  # 绿色单文件 → app/dist/sticky-todo.exe（每�
 - 位置：`%APPDATA%\StickyTodo\tasks.json`
 - 原子写：先写 `.tmp` 再 rename；每日首次写入前备份 `backup-YYYY-MM-DD.json`，保留 7 天
 - 文件损坏时会另存 `.corrupt-<时间戳>` 再从空数据启动，不覆盖现场
-- 导入 / 导出：设置 →「数据」→ `导出清单` / `导入清单`；导出是带 `kind: "todo-list"` 的 JSON（含待办 + 归档 + 导出时间），导入按 id 去重合并，不会覆盖现有数据
+- 数据版本：当前 `version: 2`。v1 旧文件（无 `due`）读取时把待办截止日补为当天，再写回即升级；`archived` 的 `due` 允许为 `null`
+- 导入 / 导出：设置 →「数据」→ `导出清单` / `导入清单`；导出是带 `kind: "todo-list"` 的 JSON（含待办 + 归档 + 导出时间 + `due`），导入按 id 去重合并，不会覆盖现有数据；v1 导出文件可直接导入，缺 `due` 的任务补为今天
 - 路径记忆：导入/导出的文件对话框会回到上一次使用的目录（存在 `tasks.json` 的 `settings.lastDialogDir`）；目录被删除、移动或所在磁盘已拔出时自动丢弃记忆并回退到「文档」目录
 
 导出格式：
@@ -68,23 +72,24 @@ npm.cmd run dist:portable  # 绿色单文件 → app/dist/sticky-todo.exe（每�
 {
   "app": "sticky-todo",
   "kind": "todo-list",
-  "version": 1,
-  "exportedAt": "2026-11-27T15:00:00.000Z",
-  "tasks":    [{ "id": "…", "text": "整理会议纪要", "p": 1, "tag": "今天", "at": 1732700000000 }],
-  "archived": [{ "id": "…", "text": "回复邮件", "p": 0, "doneAt": 1732690000000 }]
+  "version": 2,
+  "exportedAt": "2026-11-29T12:00:00.000Z",
+  "tasks":    [{ "id": "…", "text": "整理会议纪要", "p": 1, "due": "2026-11-29", "at": 1732700000000 }],
+  "archived": [{ "id": "…", "text": "回复邮件", "p": 0, "due": null, "doneAt": 1732690000000 }]
 }
 ```
 
 导入兼容三种写法：上面这种完整导出、纯任务数组、或 `{ tasks, archived }`。缺字段会兜底补全，
 文本去首尾空白并截到 200 字，重复 id 直接跳过——所以同一个文件导两次不会出现重复条目。
+非法日期（如 `2026-02-31`）和缺失日期都会回退为今天。
 
 数据形状：
 
 ```json
 {
-  "version": 1,
-  "tasks":    [{ "id": "…", "text": "整理会议纪要", "p": 1, "tag": "今天", "at": 1732700000000 }],
-  "archived": [{ "id": "…", "text": "回复邮件",     "p": 0, "doneAt": 1732690000000 }],
+  "version": 2,
+  "tasks":    [{ "id": "…", "text": "整理会议纪要", "p": 1, "due": "2026-11-29", "at": 1732700000000 }],
+  "archived": [{ "id": "…", "text": "回复邮件",     "p": 0, "due": null, "doneAt": 1732690000000 }],
   "settings": { "mode": "pill", "theme": "mist", "glass": 88, "alwaysOnTop": true,
                 "showInTaskbar": false, "rememberPosition": true,
                 "bounds": { "x": 1580, "y": 72 }, "collapsed": false }
@@ -117,6 +122,7 @@ app/
 ├─ main.js       窗口 / 三形态几何 / 手拖 / 存储 / 托盘 / 热键 / IPC
 ├─ preload.js    contextBridge → window.api
 ├─ renderer/     index.html + style.css + app.js
+├─ shared/       dates.js（主进程与渲染层共用的日期工具）
 ├─ scripts/      dist.js 打包、make-icons.js 图标
 ├─ assets/       icon.png / icon.ico / tray-16/32.png
 └─ package.json
@@ -126,8 +132,9 @@ app/
 
 已实现：透明置顶窗口、托盘、全局热键、单实例、三形态切换与几何推导、手拖收起态、
 勾选归档动画、归档撤回、主题色 4 套、浓度滑杆、置顶/位置记忆开关、每日备份、
-清单导入 / 导出（JSON，按 id 去重合并 + 目录记忆）、自定义多尺寸图标、
+清单导入 / 导出（JSON v2，含截止日期，按 id 去重合并 + 目录记忆）、自定义多尺寸图标、
 全局热键可录制、开机自启（打包后生效）、全部完成系统通知、
+截止日期（输入框与行内日期胶囊、改期、v1 数据迁移）、
 外壳弹簧动效（MOTION2：窗口不动、页面内外壳变形）+ 30px 连续圆角（`corner-shape`，不支持时回退普通圆角）。
 
 未实现（留给后续）：多语言、真正能裁圆角的原生玻璃（见文档 §7.3 的调研记录）。
@@ -169,9 +176,9 @@ app/
 | 变量 | 作用 |
 | --- | --- |
 | `STICKY_SMOKE=1` | 启动 2.5s 后自动退出，回归启动链路 |
-| `STICKY_SELFTEST=1` | 走渲染层真实 IPC，自检三形态几何、命中测试、保存落盘 |
-| `STICKY_UITEST=1` | 打开设置页并用真实鼠标事件点「返回」，回归拖拽区吞点击的坑 |
-| `STICKY_SHOT=目录` | 截展开态和三种收起态 PNG 后退出（截图会铺渐变底，避免透明 PNG 四角发黑） |
+| `STICKY_SELFTEST=1` | 走渲染层真实 IPC，自检三形态几何、命中测试、保存落盘、v2 迁移与导入清洗（27 项） |
+| `STICKY_UITEST=1` | 打开设置页并用真实鼠标事件点「返回」；回归热键录制、动效设置、回车按钮与日期胶囊链路 |
+| `STICKY_SHOT=目录` | 截展开态、日期气泡、三种收起态与设置页 PNG 后退出（截图会铺渐变底，避免透明 PNG 四角发黑） |
 | `STICKY_DESK=文件.png` | 截一张含桌面 DWM 合成的窗口图后退出 |
 | `STICKY_DATA_DIR=目录` | 数据目录改道，避免污染真实数据 |
 | `STICKY_MOTION2=0` | 关闭书挡式动效，回退旧的主进程逐帧 `setBounds` |

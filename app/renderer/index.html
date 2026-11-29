@@ -54,7 +54,8 @@
     <div class="composer">
       <button class="plus" id="btnFocus" title="聚焦输入框">＋</button>
       <div class="field">
-        <input id="input" placeholder="添加一件事，回车确认（重要写 !!）" maxlength="80" autocomplete="off">
+        <input id="input" placeholder="添加一件事…" maxlength="80" autocomplete="off" title="回车添加；结尾写 !! 标记重要">
+        <button class="due-btn" id="btnDue" type="button" title="设置截止日期">今天</button>
         <button class="enter" id="btnAdd" type="button" title="添加（回车）">↵</button>
       </div>
     </div>
@@ -64,6 +65,19 @@
       <span class="sp"></span>
       <span class="ver">STICKY · V1</span>
     </footer>
+  </div>
+
+  <!-- 截止日期气泡：输入框与行内日期胶囊共用 -->
+  <div class="due-pop" id="duePop" hidden>
+    <div class="due-pop-title">截止日期</div>
+    <div class="due-quick">
+      <button type="button" data-offset="0">今天</button>
+      <button type="button" data-offset="1">明天</button>
+      <button type="button" data-offset="2">后天</button>
+    </div>
+    <label class="due-custom">选择日期
+      <input type="date" id="dueInput">
+    </label>
   </div>
 
   <!-- ================= 收起形态 1：药丸条 ================= -->

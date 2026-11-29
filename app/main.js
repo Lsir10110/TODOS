@@ -645,6 +645,16 @@ function createWindow() {
           await win.webContents.executeJavaScript("document.body.classList.add('shot'); true");
           await sleep(120);
           await shot('shot-expanded');
+          await win.webContents.executeJavaScript("document.getElementById('btnDue').click(); true");
+          await sleep(260);
+          await shot('shot-due');
+          await win.webContents.executeJavaScript("document.getElementById('btnDue').click(); true");
+          await sleep(120);
+          await win.webContents.executeJavaScript("document.querySelector('.due-chip:not(.today)').click(); true");
+          await sleep(260);
+          await shot('shot-due-row');
+          await win.webContents.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); true");
+          await sleep(120);
           await win.webContents.executeJavaScript("document.getElementById('btnOpenSettings').click(); true");
           await sleep(650);
           await shot('shot-settings');
@@ -952,6 +962,43 @@ function createWindow() {
             return added && cleared && after.tasks.length === before + 1;
           })()`);
           console.log('[uitest] enter button', enterOk);
+          // 日期胶囊：输入框选「明天」→ 新增带 due；行内胶囊改到「后天」
+          const dueOk = await run(`(async () => {
+            const Du = window.TodoDates;
+            const today = Du.todayStr();
+            const btn = document.getElementById('btnDue');
+            if (!btn) return false;
+            btn.click();
+            await new Promise((r) => setTimeout(r, 220));
+            const quick = document.querySelector('.due-quick button[data-offset="1"]');
+            if (!quick) return false;
+            quick.click();
+            await new Promise((r) => setTimeout(r, 160));
+            const chipText = btn.textContent.trim();
+            const input = document.getElementById('input');
+            input.value = 'UI 回归：日期胶囊';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            document.getElementById('btnAdd').click();
+            await new Promise((r) => setTimeout(r, 480));
+            const st = await window.api.load();
+            const added = st.tasks.find((t) => t.text === 'UI 回归：日期胶囊');
+            const created = !!added && added.due === Du.addDays(today, 1) &&
+              chipText === '明天' && btn.textContent.trim() === '今天';
+            if (!added) return false;
+            const row = Array.from(document.querySelectorAll('.row')).find((r) => r.textContent.includes('UI 回归：日期胶囊'));
+            if (!row) return false;
+            const rowChip = row.querySelector('.due-chip');
+            rowChip.click();
+            await new Promise((r) => setTimeout(r, 220));
+            document.querySelector('.due-quick button[data-offset="2"]').click();
+            await new Promise((r) => setTimeout(r, 480));
+            const st2 = await window.api.load();
+            const t2 = st2.tasks.find((t) => t.id === added.id);
+            const row2 = Array.from(document.querySelectorAll('.row')).find((r) => r.textContent.includes('UI 回归：日期胶囊'));
+            const chip2 = row2 && row2.querySelector('.due-chip');
+            return !!(created && t2 && t2.due === Du.addDays(today, 2) && chip2 && chip2.textContent.trim() === '后天');
+          })()`);
+          console.log('[uitest] due chips', dueOk);
           const rect = await run("(() => { const r = document.getElementById('closeSettings').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height }; })()");
           const hit = await run("(() => { const r = document.getElementById('closeSettings').getBoundingClientRect(); const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return el ? (el.id || el.className || el.tagName) : 'null'; })()");
           const before = await run("document.getElementById('settings').className");
@@ -963,7 +1010,7 @@ function createWindow() {
           console.log('[uitest] after=', after);
           const sheetClosed = before.includes('open') && !after.includes('open');
           const cursorOk = cursor.length === 2 && cursor.every((c) => c === 'pointer');
-          console.log(sheetClosed && cursorOk && hotkeyOk && autostartOk && motionOk && enterOk ? 'UITEST_PASS' : 'UITEST_FAIL');
+          console.log(sheetClosed && cursorOk && hotkeyOk && autostartOk && motionOk && enterOk && dueOk ? 'UITEST_PASS' : 'UITEST_FAIL');
         } catch (err) {
           console.error('[uitest]', err);
         }

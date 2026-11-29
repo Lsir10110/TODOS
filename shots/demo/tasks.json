@@ -1,40 +1,40 @@
 {
-  "version": 1,
+  "version": 2,
   "tasks": [
     {
       "id": "x1",
       "text": "整理周会纪要，发给产品组",
       "p": 1,
-      "createdAt": 1795838400000,
-      "order": 0
+      "due": "2026-11-29",
+      "at": 1795954628967
     },
     {
       "id": "x2",
       "text": "把悬浮窗的收起动画调到 420ms",
       "p": 0,
-      "createdAt": 1795838460000,
-      "order": 1
+      "due": "2026-11-30",
+      "at": 1795954628967
     },
     {
       "id": "x3",
       "text": "看 desk-todo 的托盘实现",
       "p": 0,
-      "createdAt": 1795838520000,
-      "order": 2
+      "due": "2026-12-02",
+      "at": 1795954628967
     },
     {
       "id": "x4",
       "text": "给 README 补一张形态对照图",
       "p": 0,
-      "createdAt": 1795838580000,
-      "order": 3
+      "due": "2026-12-04",
+      "at": 1795954628967
     },
     {
       "id": "x5",
       "text": "确认 Alt+Space 会不会被占用",
       "p": 0,
-      "createdAt": 1795838640000,
-      "order": 4
+      "due": "2026-11-29",
+      "at": 1795954628967
     }
   ],
   "archived": [
@@ -42,23 +42,26 @@
       "id": "a1",
       "text": "更新设计文档",
       "p": 0,
+      "due": null,
       "doneAt": 1795752000000
     },
     {
       "id": "a2",
       "text": "试用 desk-todo",
       "p": 0,
+      "due": null,
       "doneAt": 1795831200000
     },
     {
       "id": "a3",
       "text": "修设置页返回按钮",
       "p": 0,
+      "due": null,
       "doneAt": 1795834800000
     }
   ],
   "settings": {
-    "mode": "pill",
+    "mode": "rail",
     "theme": "mist",
     "glass": 88,
     "alwaysOnTop": true,
@@ -68,7 +71,7 @@
       "x": 760,
       "y": 300
     },
-    "collapsed": false,
+    "collapsed": true,
     "railSide": "right",
     "railRatio": 0.5,
     "hotkey": "Alt+Space",

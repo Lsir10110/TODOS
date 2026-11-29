@@ -62,9 +62,99 @@
   }
   let booted = false;
 
+  /* 截止日期工具（shared/dates.js 由 index.html 先加载） */
+  const Dates = window.TodoDates;
+  let composerDue = Dates.todayStr();
+  let dueTarget = null;
+
   /* ---------------- 小工具 ---------------- */
   function uid() {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
+  /* ---------------- 截止日期 ---------------- */
+  function dueLabel(due) {
+    const d = Dates.cleanDue(due, Dates.todayStr());
+    const n = Dates.diffDays(Dates.todayStr(), d);
+    if (n === 0) return '今天';
+    if (n === 1) return '明天';
+    if (n === 2) return '后天';
+    if (n < 0) return `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+    const dt = new Date(d + 'T00:00:00');
+    if (n < 7) return '周' + '日一二三四五六'[dt.getDay()];
+    return `${dt.getMonth() + 1}/${dt.getDate()}`;
+  }
+
+  function dueState(due) {
+    const n = Dates.diffDays(Dates.todayStr(), Dates.cleanDue(due, Dates.todayStr()));
+    if (n < 0) return 'late';
+    if (n === 0) return 'today';
+    return '';
+  }
+
+  function renderComposerDue() {
+    const btn = $('#btnDue');
+    if (!btn) return;
+    const label = dueLabel(composerDue);
+    btn.textContent = label;
+    btn.title = '截止日期：' + composerDue + '（点击修改）';
+    btn.classList.toggle('soft', label !== '今天');
+  }
+
+  function closeDuePop() {
+    const pop = $('#duePop');
+    if (pop) pop.hidden = true;
+    dueTarget = null;
+  }
+
+  function openDuePop(anchor, target) {
+    const pop = $('#duePop');
+    if (!pop) return;
+    dueTarget = target;
+    const current = target === 'composer'
+      ? composerDue
+      : (S.tasks.find((t) => t.id === target.id) || {}).due;
+    const due = Dates.cleanDue(current, Dates.todayStr());
+    $('#dueInput').value = due;
+    pop.hidden = false;
+
+    const a = anchor.getBoundingClientRect();
+    const f = $('#floater').getBoundingClientRect();
+    const pw = pop.offsetWidth;
+    const ph = pop.offsetHeight;
+    let left = a.left - f.left + a.width / 2 - pw / 2;
+    left = Math.max(8, Math.min(f.width - pw - 8, left));
+    let top;
+    if (target === 'composer') {
+      top = a.top - f.top - ph - 8;
+      if (top < 8) top = a.bottom - f.top + 8;
+    } else {
+      top = a.bottom - f.top + 8;
+      if (top + ph > f.height - 8) top = a.top - f.top - ph - 8;
+    }
+    top = Math.max(8, Math.min(f.height - ph - 8, top));
+    pop.style.left = Math.round(left) + 'px';
+    pop.style.top = Math.round(top) + 'px';
+
+    const n = Dates.diffDays(Dates.todayStr(), due);
+    $$('.due-quick button').forEach((b) => b.classList.toggle('on', Number(b.dataset.offset) === n && n >= 0));
+  }
+
+  function applyDue(date) {
+    const clean = Dates.cleanDue(date, Dates.todayStr());
+    if (dueTarget === 'composer') {
+      composerDue = clean;
+      renderComposerDue();
+    } else if (dueTarget && dueTarget.id) {
+      const t = S.tasks.find((x) => x.id === dueTarget.id);
+      if (t) {
+        t.due = clean;
+        persist();
+        render();
+        toast('截止日期改为' + dueLabel(clean));
+      }
+    }
+    closeDuePop();
   }
 
   function hexToRgb(hex) {
@@ -246,6 +336,7 @@
     const shape = M2_SHAPES[view.mode] || M2_SHAPES.pill;
     view.collapsed = true;
     closeSheets();
+    closeDuePop();
     document.body.classList.add('is-collapsed', 'm2-anim');
     m2Set(M2_EXPANDED);
     if (window.__perfMark) window.__perfMark();
@@ -261,6 +352,7 @@
   async function railCollapse() {
     view.collapsed = true;
     closeSheets();
+    closeDuePop();
     document.body.classList.add('is-collapsed', 'm2-anim');
     if (window.__perfMark) window.__perfMark();
     let plan = null;
@@ -312,6 +404,7 @@
 
   function setCollapsed(next) {
     if (view.collapsed === next) return;
+    if (next) closeDuePop();
     if (MOTION2 && api && api.motion2Begin) {
       if (next) m2Collapse();
       else m2Expand();
@@ -500,8 +593,10 @@
       v = v.replace(/!!\s*$/, '').trim();
     }
     if (!v) return;
-    S.tasks.unshift({ id: uid(), text: v, p, tag: '今天', at: Date.now() });
+    S.tasks.unshift({ id: uid(), text: v, p, tag: '今天', due: composerDue, at: Date.now() });
     input.value = '';
+    composerDue = Dates.todayStr();
+    renderComposerDue();
     syncComposer();
     persist();
     render();
@@ -516,7 +611,7 @@
       row.classList.add('vanish');       // 300ms：行塌缩
       setTimeout(() => {                 // 600ms：归档 + 重排
         S.tasks = S.tasks.filter((x) => x.id !== id);
-        S.archived.push({ id: t.id, text: t.text, p: t.p ? 1 : 0, doneAt: Date.now() });
+        S.archived.push({ id: t.id, text: t.text, p: t.p ? 1 : 0, due: t.due || null, doneAt: Date.now() });
         persist();
         render();
       }, 300);
@@ -616,7 +711,17 @@
           render();
         });
 
-        row.append(check, body, del);
+        const due = document.createElement('button');
+        due.type = 'button';
+        due.className = 'due-chip ' + dueState(t.due);
+        due.textContent = dueLabel(t.due);
+        due.title = '截止 ' + Dates.cleanDue(t.due, Dates.todayStr()) + '（点击改期）';
+        due.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openDuePop(due, { id: t.id });
+        });
+
+        row.append(check, body, due, del);
         list.appendChild(row);
       });
     }
@@ -764,6 +869,25 @@
     $('#btnFocus').addEventListener('click', () => $('#input').focus());
     $('#input').addEventListener('input', syncComposer);
     $('#btnAdd').addEventListener('click', addTask);
+    $('#btnDue').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const pop = $('#duePop');
+      if (pop && !pop.hidden && dueTarget === 'composer') closeDuePop();
+      else openDuePop(e.currentTarget, 'composer');
+    });
+    $('#duePop').addEventListener('click', (e) => {
+      const quick = e.target.closest('button[data-offset]');
+      if (!quick) return;
+      e.preventDefault();
+      applyDue(Dates.addDays(Dates.todayStr(), Number(quick.dataset.offset)));
+    });
+    $('#dueInput').addEventListener('change', () => applyDue($('#dueInput').value));
+    document.addEventListener('pointerdown', (e) => {
+      const pop = $('#duePop');
+      if (!pop || pop.hidden) return;
+      if (pop.contains(e.target) || e.target.closest('#btnDue') || e.target.closest('.due-chip')) return;
+      closeDuePop();
+    }, true);
     $('#input').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); addTask(); }
       if (e.key === 'Escape') { e.currentTarget.blur(); }
@@ -893,6 +1017,8 @@
     document.addEventListener('keydown', (e) => {
       const inField = /^(input|textarea)$/i.test(e.target.tagName || '');
       if (e.key === 'Escape') {
+        const pop = $('#duePop');
+        if (pop && !pop.hidden) { closeDuePop(); return; }
         if ($('.sheet.open')) { closeSheets(); return; }
         if (inField) { e.target.blur(); return; }
         collapse();
@@ -941,6 +1067,7 @@
       applyTheme(S.settings.theme);
       applyGlass(S.settings.glass);
       reflectSettings();
+      renderComposerDue();
       $('#storePath').textContent = view.storeFile || '%APPDATA%\\StickyTodo\\tasks.json';
       render();
       booted = true;
