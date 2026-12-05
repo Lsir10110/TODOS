@@ -72,6 +72,35 @@
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   }
 
+  /* 主进程落盘前只认固定字段，缺的会被静默兜底（待办 due 补成今天、归档 due 置空）。
+     渲染层新建、搬运任务一律走这两个函数，字段不会再漏。 */
+  function toTask(raw) {
+    return {
+      id: raw.id,
+      text: raw.text,
+      p: raw.p ? 1 : 0,
+      due: Dates.cleanDue(raw.due, Dates.todayStr()),
+      at: Number.isFinite(Number(raw.at)) ? Number(raw.at) : Date.now()
+    };
+  }
+
+  function toArchived(raw) {
+    return {
+      id: raw.id,
+      text: raw.text,
+      p: raw.p ? 1 : 0,
+      due: Dates.isValidDate(raw.due) ? raw.due : null,   // 归档保留原截止日，没有就留空
+      doneAt: Number.isFinite(Number(raw.doneAt)) ? Number(raw.doneAt) : Date.now()
+    };
+  }
+
+  /* 撤回到待办时用：原截止日已经过了就抬到今天，避免刚撤回就逾期（方案 §5） */
+  function liftDue(due) {
+    const today = Dates.todayStr();
+    const d = Dates.cleanDue(due, null);
+    return d && d > today ? d : today;
+  }
+
   /* ---------------- 截止日期 ---------------- */
   function dueLabel(due) {
     const d = Dates.cleanDue(due, Dates.todayStr());
@@ -164,13 +193,24 @@
   }
 
   let toastTimer = null;
-  function toast(msg) {
+  function toast(msg, ms) {
     const el = $('#toast');
     if (!el) return;
     el.textContent = msg;
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 1600);
+    toastTimer = setTimeout(() => el.classList.remove('show'), ms || 1600);
+  }
+
+  /* 数据异常（损坏 / 读不了 / 来自更高版本）：启动时 toast 一次，
+     并在设置页「数据」里留一行，关掉窗口再回来还能看到 */
+  function showNotice(notice) {
+    const el = $('#dataWarn');
+    if (el) {
+      el.hidden = false;
+      el.textContent = notice.detail || notice.message;
+    }
+    toast(notice.message, 9000);
   }
 
   function persist() {
@@ -402,6 +442,9 @@
     };
   }
 
+  // 仅供 STICKY_UITEST 驱动内部逻辑（主进程只在带该环境变量时附加 ?uitest=1）
+  if (QUERY.has('uitest')) window.__uitest = { state: () => S, applyImport };
+
   function setCollapsed(next) {
     if (view.collapsed === next) return;
     if (next) closeDuePop();
@@ -593,7 +636,7 @@
       v = v.replace(/!!\s*$/, '').trim();
     }
     if (!v) return;
-    S.tasks.unshift({ id: uid(), text: v, p, tag: '今天', due: composerDue, at: Date.now() });
+    S.tasks.unshift(toTask({ id: uid(), text: v, p, due: composerDue }));
     input.value = '';
     composerDue = Dates.todayStr();
     renderComposerDue();
@@ -602,16 +645,24 @@
     render();
   }
 
+  /* 勾选到归档之间有 600ms 的退场动画，这期间任务还在 S.tasks。
+     登记在这里：render() 跳过这些行（重绘时不会变回未勾选），连点也只归档一次 */
+  const finishing = new Set();
+
   function finish(id, row) {
-    if (!booted) return;
+    if (!booted || finishing.has(id)) return;
     const t = S.tasks.find((x) => x.id === id);
     if (!t) return;
+    finishing.add(id);
     row.classList.add('done');           // 0ms：打勾
     setTimeout(() => {
       row.classList.add('vanish');       // 300ms：行塌缩
       setTimeout(() => {                 // 600ms：归档 + 重排
+        finishing.delete(id);
+        // 这期间被删掉了（先勾后删）就不归档；行早已不在列表里，也不用重绘
+        if (!S.tasks.some((x) => x.id === id)) return;
         S.tasks = S.tasks.filter((x) => x.id !== id);
-        S.archived.push({ id: t.id, text: t.text, p: t.p ? 1 : 0, due: t.due || null, doneAt: Date.now() });
+        S.archived.push(toArchived(t));
         persist();
         render();
       }, 300);
@@ -637,7 +688,7 @@
       btn.textContent = '撤回';
       btn.addEventListener('click', () => {
         S.archived = S.archived.filter((x) => x.id !== t.id);
-        S.tasks.unshift({ id: t.id, text: t.text, p: t.p ? 1 : 0, tag: '今天', at: Date.now() });
+        S.tasks.unshift(toTask(Object.assign({}, t, { due: liftDue(t.due) })));
         persist();
         render();
         toast('已恢复到列表');
@@ -648,7 +699,7 @@
   }
 
   function render() {
-    const pending = S.tasks;
+    const pending = S.tasks.filter((t) => !finishing.has(t.id));
     const done = S.archived.length;
     const total = pending.length + done;
     const pct = total ? Math.round((done / total) * 100) : 0;
@@ -857,6 +908,28 @@
     window.addEventListener('keydown', hotkeyState.handler, true);
   }
 
+  /* ---------------- 导入 ---------------- */
+  /* 导入是按 id 去重的合并，不覆盖现有清单；截止日期、创建时间原样带回。返回新增条数 */
+  function applyImport(r) {
+    const seen = new Set(S.tasks.map((t) => t.id));
+    let added = 0;
+    (r.tasks || []).forEach((t) => {
+      if (!t || !t.text || seen.has(t.id)) return;
+      seen.add(t.id);
+      S.tasks.push(toTask(t));
+      added += 1;
+    });
+    const archSeen = new Set(S.archived.map((a) => a.id));
+    (r.archived || []).forEach((a) => {
+      if (!a || !a.text || archSeen.has(a.id)) return;
+      archSeen.add(a.id);
+      S.archived.push(toArchived(a));
+      added += 1;
+    });
+    if (added) { persist(); render(); }
+    return added;
+  }
+
   /* ---------------- 事件 ---------------- */
   function bind() {
     $('#btnCollapse').addEventListener('click', collapse);
@@ -991,24 +1064,8 @@
           if (r && !r.canceled) toast(r.error || '导入失败');
           return;
         }
-        const seen = new Set(S.tasks.map((t) => t.id));
-        let added = 0;
-        (r.tasks || []).forEach((t) => {
-          if (!t || !t.text || seen.has(t.id)) return;
-          seen.add(t.id);
-          S.tasks.push({ id: t.id, text: t.text, p: t.p ? 1 : 0, at: t.at || Date.now() });
-          added += 1;
-        });
-        const archSeen = new Set(S.archived.map((a) => a.id));
-        (r.archived || []).forEach((a) => {
-          if (!a || !a.text || archSeen.has(a.id)) return;
-          archSeen.add(a.id);
-          S.archived.push({ id: a.id, text: a.text, p: a.p ? 1 : 0, doneAt: a.doneAt || Date.now() });
-          added += 1;
-        });
+        const added = applyImport(r);
         if (!added) { toast('没有新增条目（清单里都已存在）'); return; }
-        persist();
-        render();
         toast(`导入 ${added} 条`);
       });
     }
@@ -1071,6 +1128,7 @@
       $('#storePath').textContent = view.storeFile || '%APPDATA%\\StickyTodo\\tasks.json';
       render();
       booted = true;
+      if (data.notice) showNotice(data.notice);
     } catch (err) {
       console.error(err);
       toast('数据读取失败，已用空白列表启动');

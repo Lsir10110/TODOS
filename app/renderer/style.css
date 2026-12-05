@@ -134,7 +134,7 @@ header{
 .bar-line{height:2px;margin:0 16px 6px;border-radius:2px;background:rgba(43,51,70,.07);overflow:hidden;flex:none}
 .bar-line i{
   display:block;height:100%;border-radius:2px;
-  background:linear-gradient(90deg,var(--accent),rgba(143,166,255,.9));
+  background:linear-gradient(90deg,var(--accent),color-mix(in srgb,var(--accent) 70%,#fff));
   transition:width .45s var(--ease);
 }
 
@@ -224,7 +224,7 @@ header{
   width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:var(--accent);
   background:var(--accent-soft);font-size:16px;flex:none;cursor:pointer;border:none;transition:.2s;padding:0;
 }
-.composer .plus:hover{background:rgba(91,124,250,.2)}
+.composer .plus:hover{background:color-mix(in srgb,var(--accent) 20%,transparent)}
 .composer .field{
   flex:1;min-width:0;display:flex;align-items:center;gap:4px;
   padding:2px 4px 2px 10px;border-radius:12px;
@@ -335,6 +335,7 @@ body.is-collapsed[data-shape="orb"] .floater{border-radius:var(--radius-orb)}
 
 .orb .ring{position:absolute;inset:0;pointer-events:none}
 .orb .ring svg{display:block;transform:rotate(-90deg)}
+.orb .ring .track{stroke:color-mix(in srgb,var(--accent) 10%,transparent)}
 .orb .n{
   position:relative;z-index:2;font-size:18px;font-weight:700;color:var(--accent);
   letter-spacing:-.02em;pointer-events:none;font-variant-numeric:tabular-nums;
@@ -372,7 +373,7 @@ body[data-rail="left"].is-collapsed[data-shape="rail"] .floater{border-radius:0 
 
 .rail .mark{
   width:3px;height:18px;border-radius:2px;flex:none;
-  background:linear-gradient(180deg,var(--accent),rgba(91,124,250,.18));
+  background:linear-gradient(180deg,var(--accent),color-mix(in srgb,var(--accent) 18%,transparent));
   opacity:.9;
 }
 .rail .n{
@@ -439,7 +440,7 @@ body.rail-dragging .floater{transition:none}
   padding:3px 9px;border-radius:999px;cursor:pointer;
   transition:color .18s var(--ease),border-color .18s var(--ease),background .18s var(--ease);
 }
-.sec > h5 .reset-btn:hover{color:var(--accent);border-color:rgba(91,124,250,.35);background:#fff}
+.sec > h5 .reset-btn:hover{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 35%,transparent);background:#fff}
 .sec > h5 .reset-btn:active{transform:scale(.96)}
 
 /* 形态选择 */
@@ -449,9 +450,9 @@ body.rail-dragging .floater{transition:none}
   border:1px solid rgba(43,51,70,.09);background:rgba(255,255,255,.65);transition:.18s;
   text-align:left;font:inherit;color:inherit;
 }
-.mode-card:hover{border-color:rgba(91,124,250,.45);background:#fff;transform:translateY(-1px)}
+.mode-card:hover{border-color:color-mix(in srgb,var(--accent) 45%,transparent);background:#fff;transform:translateY(-1px)}
 .mode-card.on{
-  border-color:var(--accent);background:rgba(91,124,250,.06);
+  border-color:var(--accent);background:color-mix(in srgb,var(--accent) 6%,transparent);
   box-shadow:0 0 0 1px var(--accent) inset;
 }
 .mode-card .diagram{
@@ -536,8 +537,8 @@ kbd{
   cursor:pointer;transition:background .16s ease,border-color .16s ease;
 }
 .hotkey:hover{background:rgba(255,255,255,.7);border-color:rgba(43,51,70,.10)}
-.hotkey.recording{background:var(--accent-soft);border-color:rgba(91,124,250,.35)}
-.hotkey.recording kbd{border-color:rgba(91,124,250,.4);color:var(--accent)}
+.hotkey.recording{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 35%,transparent)}
+.hotkey.recording kbd{border-color:color-mix(in srgb,var(--accent) 40%,transparent);color:var(--accent)}
 .hotkey-hint{
   margin:2px 0 0;font-size:9.5px;line-height:1.5;color:#B98537;
   background:rgba(185,133,55,.10);border-radius:6px;padding:4px 7px;
@@ -556,6 +557,12 @@ kbd{
 .data-row button:disabled{cursor:not-allowed;opacity:.5}
 .data-note{font-size:9.5px;color:var(--ink-3);line-height:1.6;margin-top:7px;word-break:break-all}
 .data-note code{background:rgba(43,51,70,.06);padding:1px 4px;border-radius:3px;font-size:9px}
+/* 数据异常说明：只在启动时读不出正常数据的情况下出现 */
+.data-warn{
+  margin-top:7px;font-size:9.5px;line-height:1.55;color:#B98537;
+  background:rgba(185,133,55,.10);border-radius:6px;padding:5px 7px;
+}
+.data-warn[hidden]{display:none}
 
 /* 归档列表 */
 .arch-list{overflow:auto}
@@ -588,7 +595,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,[tabindex]:focus-visibl
 }
 /* 输入框的聚焦样式由 .field 的柔和描边承担，不要浏览器默认的实色 outline */
 .composer input,.composer input:focus,.composer input:focus-visible{outline:none}
-.composer:focus-within .plus{background:rgba(91,124,250,.22)}
+.composer:focus-within .plus{background:color-mix(in srgb,var(--accent) 22%,transparent)}
 @media (prefers-reduced-transparency: reduce){
   .floater{background:#f8faff;backdrop-filter:none;-webkit-backdrop-filter:none}
   .sheet{background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}

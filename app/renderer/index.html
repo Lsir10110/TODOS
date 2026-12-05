@@ -104,7 +104,7 @@
   <div class="orb" id="orb" title="拖动移动 · 点击展开">
     <span class="ring">
       <svg width="56" height="56" viewBox="0 0 56 56">
-        <circle cx="28" cy="28" r="25" fill="none" stroke="rgba(91,124,250,.10)" stroke-width="2"/>
+        <circle class="track" cx="28" cy="28" r="25" fill="none" stroke-width="2"/>
         <circle id="orbArc" cx="28" cy="28" r="25" fill="none" stroke="var(--accent)" stroke-width="2"
           stroke-linecap="round" stroke-dasharray="157" stroke-dashoffset="157"/>
       </svg>
@@ -231,8 +231,9 @@
           <button id="btnExport">导出 JSON</button>
           <button id="btnImport">导入 JSON</button>
         </div>
-        <p class="data-note">导出全部待办与归档；导入按 id 去重合并，不会覆盖现有清单。<br>
+        <p class="data-note">导出全部待办与归档；导入按 id 去重合并，不会覆盖现有清单，截止日期原样保留。<br>
           <code id="storePath">%APPDATA%\StickyTodo\tasks.json</code></p>
+        <p class="data-warn" id="dataWarn" hidden></p>
       </div>
     </div>
   </div>

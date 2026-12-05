@@ -110,6 +110,8 @@ let animTimer = null;
 let dragState = null;
 let railDragging = false;
 let sessionBounds = null;   // 本次运行的展开态位置（关掉"记住位置"时只活在内存里）
+let storeReadOnly = false;  // 数据文件读不了 / 来自更高版本：本次运行只读，不落盘
+let storeNotice = null;     // 启动时的数据异常说明，随 store:load 交给渲染层提示
 
 /* ---------------- 存储 ---------------- */
 function ensureDir() {
@@ -152,11 +154,10 @@ function normalizeList(list, archived) {
   return out;
 }
 
-function readStore() {
-  try {
-    const raw = fs.readFileSync(STORE_FILE, 'utf8');
-    const data = JSON.parse(raw);
-    const settings = { ...DEFAULTS.settings, ...(data.settings || {}) };
+/* 把解析出来的 JSON 整成 store 的形状；结构不对时抛错，由 readStore 按"损坏"处理 */
+function parseStore(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new SyntaxError('不是清单对象');
+  const settings = { ...DEFAULTS.settings, ...(data.settings || {}) };
     // v0.1.2 起移除原生亚克力：清掉老 store 里的实验字段，避免残留状态影响判断
     delete settings.nativeGlassOn;
     delete settings.nativeGlass;
@@ -183,19 +184,68 @@ function readStore() {
       archived: normalizeList(data.archived, true),
       settings
     };
-  } catch (e) {
-    // 文件损坏时保留现场，避免覆盖用户数据
-    try {
-      if (fs.existsSync(STORE_FILE)) {
-        fs.copyFileSync(STORE_FILE, STORE_FILE + '.corrupt-' + Date.now());
-      }
-    } catch (_) { /* ignore */ }
-    return {
-      version: STORE_VERSION,
-      tasks: [],
-      archived: [],
-      settings: { ...DEFAULTS.settings }
+}
+
+function emptyStore() {
+  return { version: STORE_VERSION, tasks: [], archived: [], settings: { ...DEFAULTS.settings } };
+}
+
+/* 读文件被占用（杀毒扫描、同步盘）通常是瞬时的：稍等再试，不能当成损坏。
+   多等一会儿只是启动慢一点，当成损坏却会让用户整个会话只读 */
+const READ_RETRY_CODES = { EBUSY: 1, EPERM: 1, EACCES: 1 };
+const READ_RETRIES = 5;
+const READ_RETRY_WAIT = 150;
+
+/* 读数据文件。顺带设置两个模块状态：
+     storeReadOnly —— 本次运行不落盘（文件读不了，或来自更高版本）
+     storeNotice    —— 给用户看的说明，随 store:load 交给渲染层
+   原则：只要不能确定文件是坏的，就不用空数据去盖它。 */
+async function readStore() {
+  storeReadOnly = false;
+  storeNotice = null;
+  const unreadable = (e) => {
+    storeReadOnly = true;
+    storeNotice = {
+      message: '数据文件读取失败，本次不保存修改',
+      detail: path.basename(STORE_FILE) + ' 无法读取（' + ((e && e.code) || '未知错误') + '），可能被其它程序占用。' +
+        '已用空白内容打开；关闭占用它的程序后重启即可恢复。'
     };
+    return emptyStore();
+  };
+  let raw;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      raw = fs.readFileSync(STORE_FILE, 'utf8');
+      break;
+    } catch (e) {
+      if (e.code === 'ENOENT') return emptyStore();               // 首次运行
+      if (!READ_RETRY_CODES[e.code] || attempt >= READ_RETRIES) return unreadable(e);
+      console.warn('[store] ' + path.basename(STORE_FILE) + ' busy (' + e.code + '), retry ' +
+        (attempt + 1) + '/' + READ_RETRIES);
+      await new Promise((resolve) => setTimeout(resolve, READ_RETRY_WAIT));
+    }
+  }
+  try {
+    const data = JSON.parse(raw);
+    const v = Number(data && data.version);
+    if (v > STORE_VERSION) {
+      // 比当前版本更新的数据：降级打开会丢字段，只读不落盘
+      storeReadOnly = true;
+      storeNotice = {
+        message: '数据文件来自更新版本，本次不保存修改',
+        detail: '文件由 v' + v + ' 写入，当前版本只认到 v' + STORE_VERSION + '；为避免降级丢数据，本次运行只读。'
+      };
+    }
+    return parseStore(data);
+  } catch (e) {
+    // 确实损坏：保留现场再从空数据启动，并告诉用户备份在哪
+    const backup = STORE_FILE + '.corrupt-' + Date.now();
+    try { fs.copyFileSync(STORE_FILE, backup); } catch (_) { /* ignore */ }
+    storeNotice = {
+      message: '数据文件损坏，已另存备份并用空清单启动',
+      detail: '原文件备份为 ' + path.basename(backup) + '，可从数据目录里的 .corrupt 文件或 backup-*.json 找回。'
+    };
+    return emptyStore();
   }
 }
 
@@ -226,6 +276,9 @@ function dailyBackup() {
 
 function writeStoreNow() {
   if (!store) return false;
+  // 文件读不了或来自更高版本：这次运行宁可什么都不存，
+  // 也不拿空清单 / 降级后的数据去盖原文件
+  if (storeReadOnly) return false;
   try {
     ensureDir();
     dailyBackup();
@@ -609,6 +662,7 @@ function createWindow() {
   if (process.env.STICKY_M2_SLOW) query.slow = String(process.env.STICKY_M2_SLOW);
   if (process.env.STICKY_MORPHFX === '0') query.nofx = '1';
   if (process.env.STICKY_NOFADE === '1') query.nofade = '1';
+  if (process.env.STICKY_UITEST === '1') query.uitest = '1';
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'),
     Object.keys(query).length ? { query } : undefined);
 
@@ -620,7 +674,9 @@ function createWindow() {
   if (process.env.STICKY_SMOKE === '1') {
     win.webContents.once('did-finish-load', () => {
       setTimeout(() => {
-        console.log('SMOKE_OK');
+        // 顺带报出数据状态：启动后清单为空、却是只读/带异常提示的，一眼能看出来
+        console.log('SMOKE_OK tasks=' + store.tasks.length + ' readOnly=' + storeReadOnly +
+          (storeNotice ? ' notice=' + storeNotice.message : ''));
         flushWrite();
         isQuitting = true;
         app.quit();
@@ -858,6 +914,38 @@ function createWindow() {
           check('dir-memory-export-path', path.dirname(dp) === tmpDir && /^便签TODO-\d{4}-\d{2}-\d{2}\.json$/.test(path.basename(dp)));
           fs.rmSync(tmpDir, { recursive: true, force: true });
           check('dir-memory-fallback', rememberedDialogDir() === '' && store.settings.lastDialogDir === '');
+          // 数据文件读取：正常 / 损坏 / 更高版本 / 不存在 / 读不了，各自的落点
+          const probe = async () => {
+            const s = await readStore();
+            return { s, ro: storeReadOnly, notice: storeNotice };
+          };
+          fs.writeFileSync(STORE_FILE, JSON.stringify({
+            version: 2,
+            tasks: [{ id: 'r1', text: '读回', p: 0, due: '2026-12-20', at: 5 }],
+            archived: [{ id: 'r2', text: '归档', p: 0, due: '2026-12-01', doneAt: 6 }],
+            settings: { theme: 'mint' }
+          }));
+          const rok = await probe();
+          check('store-read-ok', !rok.ro && !rok.notice && rok.s.tasks.length === 1 && rok.s.tasks[0].due === '2026-12-20' &&
+            rok.s.archived[0].due === '2026-12-01' && rok.s.settings.theme === 'mint');
+          fs.writeFileSync(STORE_FILE, '{"version":2,"tasks":[{"id":"r1"');
+          const rbk = await probe();
+          check('store-read-corrupt', !rbk.ro && !!rbk.notice && rbk.s.tasks.length === 0 &&
+            fs.readdirSync(APP_DIR).some((f) => /^tasks\.json\.corrupt-\d+$/.test(f)));
+          const newerRaw = '{"version":99,"tasks":[{"id":"r1","text":"未来","p":0,"due":"2026-12-20"}]}';
+          fs.writeFileSync(STORE_FILE, newerRaw);
+          const rnew = await probe();
+          check('store-read-newer', rnew.ro === true && !!rnew.notice && rnew.s.tasks.length === 1);
+          check('store-readonly-nowrite', writeStoreNow() === false && fs.readFileSync(STORE_FILE, 'utf8') === newerRaw);
+          fs.unlinkSync(STORE_FILE);
+          const rmiss = await probe();
+          check('store-read-missing', !rmiss.ro && !rmiss.notice && rmiss.s.tasks.length === 0);
+          fs.mkdirSync(STORE_FILE);                 // 目录当文件读：读不了 → 只读
+          const rbad = await probe();
+          check('store-read-unreadable', rbad.ro === true && !!rbad.notice && rbad.s.tasks.length === 0);
+          fs.rmdirSync(STORE_FILE);
+          storeReadOnly = false;
+          storeNotice = null;
           // 全局热键：注册 / 非法组合 / 恢复
           const origHotkey = store.settings.hotkey;
           check('hotkey-register', applyHotkey('Control+Alt+F9') === true && globalShortcut.isRegistered('Control+Alt+F9'));
@@ -1009,8 +1097,75 @@ function createWindow() {
           const after = await run("document.getElementById('settings').className");
           console.log('[uitest] after=', after);
           const sheetClosed = before.includes('open') && !after.includes('open');
+          // 勾选链路与撤回/导入：连点只归档一次、勾后立刻删除不归档、重绘不让已勾的行复活、
+          // 撤回保留截止日期（已过期则抬到今天）、导入原样带回日期与创建时间
+          const lock = await run(`(async () => {
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+            const T = window.__uitest;
+            const Du = window.TodoDates;
+            if (!T) return { hook: false };
+            const tomorrow = Du.addDays(Du.todayStr(), 1);
+            const add = async (text, offset) => {
+              document.getElementById('btnDue').click();
+              await wait(200);
+              document.querySelector('.due-quick button[data-offset="' + offset + '"]').click();
+              const input = document.getElementById('input');
+              input.value = text;
+              input.dispatchEvent(new Event('input', { bubbles: true }));
+              document.getElementById('btnAdd').click();
+              await wait(80);
+              return T.state().tasks.find((x) => x.text === text);
+            };
+            const rowOf = (text) => Array.from(document.querySelectorAll('.row')).find((r) => r.textContent.includes(text));
+            const archRow = (text) => Array.from(document.querySelectorAll('.arch-row')).find((r) => r.textContent.includes(text));
+            const archCount = (id) => T.state().archived.filter((a) => a.id === id).length;
+            const has = (id) => T.state().tasks.some((x) => x.id === id);
+            // 1) 连点两下完成框
+            const a = await add('UI 回归：连点', 1);
+            rowOf('UI 回归：连点').querySelector('.check').click();
+            rowOf('UI 回归：连点').querySelector('.check').click();
+            await wait(900);
+            const dbl = archCount(a.id) === 1 && !has(a.id);
+            // 2) 勾选后立刻点同一行的 ×：算删除，不归档
+            const c = await add('UI 回归：勾后删除', 0);
+            const rowC = rowOf('UI 回归：勾后删除');
+            rowC.querySelector('.check').click();
+            rowC.querySelector('.del').click();
+            await wait(900);
+            const del = archCount(c.id) === 0 && !has(c.id);
+            // 3) 勾选一行后删掉另一行：重绘不能让已勾的行变回未勾选
+            const d = await add('UI 回归：勾选中的行', 0);
+            const e = await add('UI 回归：被删的邻居', 0);
+            rowOf('UI 回归：勾选中的行').querySelector('.check').click();
+            rowOf('UI 回归：被删的邻居').querySelector('.del').click();
+            const revived = !!rowOf('UI 回归：勾选中的行');
+            await wait(900);
+            const revive = !revived && archCount(d.id) === 1 && archCount(e.id) === 0;
+            // 4) 撤回：截止日期原样带回
+            document.getElementById('openArch').click();
+            archRow('UI 回归：连点').querySelector('button').click();
+            const back = T.state().tasks.find((x) => x.id === a.id);
+            const restore = !!back && back.due === tomorrow && archCount(a.id) === 0;
+            // 5) 导入：due / at 原样带回，重复导入不新增；已过期的归档撤回后抬到今天
+            const batch = {
+              tasks: [{ id: 'ui-imp-1', text: 'UI 回归：导入', p: 0, due: '2026-12-24', at: 123 }],
+              archived: [{ id: 'ui-imp-a1', text: 'UI 回归：导入归档', p: 1, due: '2026-01-10', doneAt: 456 }]
+            };
+            const first = T.applyImport(batch);
+            const again = T.applyImport(batch);
+            const it = T.state().tasks.find((x) => x.id === 'ui-imp-1');
+            const ia = T.state().archived.find((x) => x.id === 'ui-imp-a1');
+            const imp = first === 2 && again === 0 && !!it && it.due === '2026-12-24' && it.at === 123 &&
+              !!ia && ia.due === '2026-01-10' && ia.p === 1 && ia.doneAt === 456;
+            archRow('UI 回归：导入归档').querySelector('button').click();
+            const lifted = T.state().tasks.find((x) => x.id === 'ui-imp-a1');
+            const lift = !!lifted && lifted.due === Du.todayStr();
+            return { hook: true, dbl, del, revive, restore, imp, lift };
+          })()`);
+          console.log('[uitest] finish lock / restore / import', JSON.stringify(lock));
+          const lockOk = !!(lock && lock.hook && lock.dbl && lock.del && lock.revive && lock.restore && lock.imp && lock.lift);
           const cursorOk = cursor.length === 2 && cursor.every((c) => c === 'pointer');
-          console.log(sheetClosed && cursorOk && hotkeyOk && autostartOk && motionOk && enterOk && dueOk ? 'UITEST_PASS' : 'UITEST_FAIL');
+          console.log(sheetClosed && cursorOk && hotkeyOk && autostartOk && motionOk && enterOk && dueOk && lockOk ? 'UITEST_PASS' : 'UITEST_FAIL');
         } catch (err) {
           console.error('[uitest]', err);
         }
@@ -1238,7 +1393,8 @@ function toggleWindow() {
 ipcMain.handle('store:load', () => ({
   ...store,
   settings: { ...store.settings },
-  view: statePayload()
+  view: statePayload(),
+  notice: storeNotice
 }));
 
 ipcMain.handle('store:save', (e, payload) => {
@@ -1583,10 +1739,10 @@ if (!gotLock) {
     if (win) { win.show(); win.focus(); }
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     // Windows 通知需要显式 AppUserModelID，否则 toast 会被系统忽略
     try { app.setAppUserModelId(APP_USER_MODEL_ID); } catch (e) { /* ignore */ }
-    store = readStore();
+    store = await readStore();
     // 开机自启以系统登录项为准（用户可能在任务管理器里关过）
     const asInfo = autostartInfo();
     if (asInfo.supported && store.settings.autostart !== asInfo.enabled) {
