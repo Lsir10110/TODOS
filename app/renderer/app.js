@@ -732,6 +732,7 @@
     sheetReturnFocus = returnTo;
     el.classList.add('open', 'animating');
     applySheetState();
+    if (sel === '#arch') renderArch();
     clearTimeout(el._animTimer);
     el._animTimer = setTimeout(() => el.classList.remove('animating'), 380);
     // 打开后把焦点送进面板：关闭时再还给触发它的按钮
@@ -742,6 +743,7 @@
   }
   function closeSheets(opts) {
     stopHotkeyRecording();
+    stopArchRender();
     const open = $$('.sheet.open');
     if (!open.length) {
       applySheetState();
@@ -826,9 +828,45 @@
     }, 300);
   }
 
+  /* 归档列表只在面板打开时渲染；归档多了以后按 50 条/帧分批，避免一次重排整屏。
+     计数（已完成 N）仍每次 render 更新，和列表是否打开无关。 */
+  const ARCH_CHUNK = 50;
+  let archRenderToken = 0;
+  let archRaf = 0;
+
+  function stopArchRender() {
+    archRenderToken++;
+    if (archRaf) {
+      cancelAnimationFrame(archRaf);
+      archRaf = 0;
+    }
+  }
+
+  function archRow(t) {
+    const row = document.createElement('div');
+    row.className = 'arch-row';
+    const txt = document.createElement('s');
+    txt.textContent = t.text;
+    const btn = document.createElement('button');
+    btn.textContent = '撤回';
+    btn.addEventListener('click', () => {
+      S.archived = S.archived.filter((x) => x.id !== t.id);
+      S.tasks.unshift(Tasks.toTask(Object.assign({}, t, { due: Tasks.liftDue(t.due) })));
+      persist();
+      render();
+      toast('已恢复到列表');
+    });
+    row.append(txt, btn);
+    return row;
+  }
+
   function renderArch() {
     const box = $('#archList');
+    if (!box) return;
+    stopArchRender();
+    const token = archRenderToken;
     box.innerHTML = '';
+    box.removeAttribute('aria-busy');
     if (!S.archived.length) {
       const el = document.createElement('div');
       el.style.cssText = 'font-size:11.5px;color:var(--ink-3);padding:18px 2px';
@@ -836,23 +874,28 @@
       box.appendChild(el);
       return;
     }
-    S.archived.slice().reverse().forEach((t) => {
-      const row = document.createElement('div');
-      row.className = 'arch-row';
-      const txt = document.createElement('s');
-      txt.textContent = t.text;
-      const btn = document.createElement('button');
-      btn.textContent = '撤回';
-      btn.addEventListener('click', () => {
-        S.archived = S.archived.filter((x) => x.id !== t.id);
-        S.tasks.unshift(Tasks.toTask(Object.assign({}, t, { due: Tasks.liftDue(t.due) })));
-        persist();
-        render();
-        toast('已恢复到列表');
-      });
-      row.append(txt, btn);
-      box.appendChild(row);
-    });
+    const items = S.archived.slice().reverse();
+    let i = 0;
+    const paint = () => {
+      const frag = document.createDocumentFragment();
+      const end = Math.min(i + ARCH_CHUNK, items.length);
+      for (; i < end; i++) frag.appendChild(archRow(items[i]));
+      box.appendChild(frag);
+    };
+    paint();   // 第一帧同步出前 50 条：打开面板立即可见，也能被键盘/测试直接点到
+    if (i < items.length) {
+      box.setAttribute('aria-busy', 'true');
+      const more = () => {
+        if (token !== archRenderToken) return;
+        paint();
+        if (i < items.length) archRaf = requestAnimationFrame(more);
+        else {
+          archRaf = 0;
+          box.removeAttribute('aria-busy');
+        }
+      };
+      archRaf = requestAnimationFrame(more);
+    }
   }
 
   /* ---------------- 删除撤销 ---------------- */
@@ -1047,7 +1090,9 @@
     $('#archCount').textContent = `已完成 ${done}`;
     document.body.classList.toggle('urgent', pending.some((t) => t.p));
 
-    renderArch();
+    // 归档面板没打开就不碰它的 DOM；打开时数据变了（勾选/撤回/导入）再重排
+    const archSheet = $('#arch');
+    if (archSheet && archSheet.classList.contains('open')) renderArch();
   }
 
   /* ---------------- 高光跟随 ---------------- */

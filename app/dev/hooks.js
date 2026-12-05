@@ -668,8 +668,11 @@ module.exports.install = function install(ctx) {
             const revived = !!rowOf('UI 回归：勾选中的行');
             await wait(900);
             const revive = !revived && archCount(d.id) === 1 && archCount(e.id) === 0;
-            // 4) 撤回：截止日期原样带回
+            // 4) 撤回：截止日期原样带回；归档列表打开前不建 DOM，打开后立即可点
+            const archBefore = document.querySelectorAll('.arch-row').length;
             document.getElementById('openArch').click();
+            const archAfterOpen = document.querySelectorAll('.arch-row').length;
+            const archLazy = archBefore === 0 && archAfterOpen > 0;
             archRow('UI 回归：连点').querySelector('button').click();
             const back = T.state().tasks.find((x) => x.id === a.id);
             const restore = !!back && back.due === tomorrow && archCount(a.id) === 0;
@@ -759,11 +762,11 @@ module.exports.install = function install(ctx) {
             document.dispatchEvent(new Event('visibilitychange'));
             const onVisible = dueBtn.textContent.trim() === '今天';
             const dayOk = travelled && keptFuture && addHealed && onFocus && onVisible;
-            return { hook: true, dbl, del, revive, restore, imp, lift, editOk, undoOk, dayOk, focused: document.hasFocus() };
+            return { hook: true, dbl, del, revive, restore, imp, lift, editOk, undoOk, dayOk, archLazy, focused: document.hasFocus() };
           })()`);
           console.log('[uitest] finish lock / restore / import', JSON.stringify(lock));
           const lockOk = !!(lock && lock.hook && lock.dbl && lock.del && lock.revive && lock.restore && lock.imp &&
-            lock.lift && lock.editOk && lock.undoOk && lock.dayOk);
+            lock.lift && lock.editOk && lock.undoOk && lock.dayOk && lock.archLazy);
           // 落盘失败 → 提示条 + 设置页「数据」留一行；写成功后撤掉
           test.resetWrites();
           fs.mkdirSync(STORE_FILE + '.tmp');
@@ -782,7 +785,7 @@ module.exports.install = function install(ctx) {
           const writeOk = w1 === false && w2 === false && /保存失败/.test(warnShown.toast) && /重试/.test(warnShown.warn) &&
             warnCleared === 'hidden' && toastAfter === '数据已保存';
           const cursorOk = cursor.length === 2 && cursor.every((c) => c === 'pointer');
-          const flags = { a11yOpenOk, a11yClosedOk, sheetClosed, cursorOk, hotkeyOk, autostartOk, motionOk, appearanceOk, enterOk, dueOk, lockOk, writeOk };
+          const flags = { a11yOpenOk, a11yClosedOk, sheetClosed, cursorOk, hotkeyOk, autostartOk, motionOk, appearanceOk, enterOk, dueOk, lockOk, archLazyOk: !!(lock && lock.archLazy), writeOk };
           console.log('[uitest] flags', JSON.stringify(flags));
           console.log(Object.values(flags).every(Boolean) ? 'UITEST_PASS' : 'UITEST_FAIL');
         } catch (err) {
