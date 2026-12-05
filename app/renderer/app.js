@@ -66,39 +66,15 @@
   let composerDue = Dates.todayStr();
   let dueTarget = null;
 
-  /* ---------------- 小工具 ---------------- */
+  /* 小工具 */
   function uid() {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   }
 
-  /* 主进程落盘前只认固定字段，缺的会被静默兜底（待办 due 补成今天、归档 due 置空）。
-     渲染层新建、搬运任务一律走这两个函数，字段不会再漏。 */
-  function toTask(raw) {
-    return {
-      id: raw.id,
-      text: raw.text,
-      p: raw.p ? 1 : 0,
-      due: Dates.cleanDue(raw.due, Dates.todayStr()),
-      at: Number.isFinite(Number(raw.at)) ? Number(raw.at) : Date.now()
-    };
-  }
-
-  function toArchived(raw) {
-    return {
-      id: raw.id,
-      text: raw.text,
-      p: raw.p ? 1 : 0,
-      due: Dates.isValidDate(raw.due) ? raw.due : null,   // 归档保留原截止日，没有就留空
-      doneAt: Number.isFinite(Number(raw.doneAt)) ? Number(raw.doneAt) : Date.now()
-    };
-  }
-
-  /* 撤回到待办时用：原截止日已经过了就抬到今天，避免刚撤回就逾期（方案 §5） */
-  function liftDue(due) {
-    const today = Dates.todayStr();
-    const d = Dates.cleanDue(due, null);
-    return d && d > today ? d : today;
-  }
+  /* 任务形状、导入合并、弹簧曲线、窗口几何都在 shared/：和主进程用同一份，别在这里再写一遍 */
+  const Tasks = window.TodoTasks;
+  const Motion = window.TodoMotion;
+  const Geo = window.TodoGeometry;
 
   /* ---------------- 跨零点 ---------------- */
   /* "今天"按本地日期算。应用挂过夜后，输入框的默认日期、列表里的"今天 / 明天"、
@@ -350,14 +326,16 @@
   const NO_FADE = QUERY.has('nofade');
   const MOTION2 = QUERY.has('motion2');
   const M2_SLOW = Math.max(1, Math.min(8, Number(QUERY.get('slow') || 1) || 1));
-  // 几何与主进程保持一致（DIP）：展开 320×452，药丸 274×52，圆钮 56×56 锚右下
-  const M2_EXPANDED = { left: 0, top: 0, width: 320, height: 452 };
-  const M2_SHAPES = {
-    pill: { left: 0, top: 0, width: 274, height: 52 },
-    orb: { left: 264, top: 396, width: 56, height: 56 }
-  };
+  // 页面内的目标矩形：展开 320×452，药丸贴左上、圆钮贴右下（单位 DIP，和主进程同一份常量）
+  const M2_EXPANDED = { left: 0, top: 0, ...Geo.EXPANDED };
+  const M2_SHAPES = { pill: Geo.shapeAnchor('pill'), orb: Geo.shapeAnchor('orb') };
   if (MOTION2) document.body.classList.add('m2');
   if (MOTION2 && M2_SLOW > 1) document.body.classList.add('m2-slow');
+
+  /* 回退路径（MOTION2 关闭时）据此决定 morphing 类停多久；MOTION2 的弹簧在 m2Spring 里自己取参数 */
+  function motionDur(expand) {
+    return Motion.motionParams(S.settings, expand).dur;
+  }
 
   function beginMorph(ms) {
     if (MORPH_FX) document.body.classList.add('morphing');
@@ -384,36 +362,15 @@
     if (!f) return;
     f.style.left = f.style.top = f.style.width = f.style.height = '';
   }
-  /** 回弹百分比 → 阻尼比；0 回弹即临界阻尼 */
-  function zetaFromBounce(percent) {
-    const o = Math.max(0, Math.min(5, Number(percent) || 0)) / 100;
-    if (o <= 0.0001) return 1;
-    const ln = Math.log(1 / o);
-    return Math.max(0.6, Math.min(1, ln / Math.sqrt(Math.PI * Math.PI + ln * ln)));
-  }
-
-  function motionDur(expand) {
-    const n = Number(expand ? S.settings.motionExpand : S.settings.motionCollapse);
-    return expand ? Math.max(240, Math.min(900, n || 460)) : Math.max(180, Math.min(700, n || 300));
-  }
-
-  function m2Spring(from, to, dur, expand, done) {
+  function m2Spring(from, to, expand, done) {
     const f = m2Floater();
     const t0 = performance.now();
-    const zeta = expand ? zetaFromBounce(S.settings.motionBounce) : 1;
+    const mp = Motion.motionParams(S.settings, expand);
     // 时长只缩放角频率，阻尼形状不变；M2_SLOW 用于抓帧慢放
-    const omega = ((expand ? 6.4 : 5.7) / (dur / 1000)) / M2_SLOW;
+    const omega = mp.omega / M2_SLOW;
     function frame() {
-      const k = Math.min(1, (performance.now() - t0) / M2_SLOW / dur);
-      let e;
-      if (zeta >= 0.999) {
-        e = 1 - Math.exp(-omega * k) * (1 + omega * k);
-      } else {
-        const wd = omega * Math.sqrt(1 - zeta * zeta);
-        const decay = Math.exp(-zeta * omega * k);
-        e = 1 - decay * (Math.cos(wd * k) + (zeta * omega / wd) * Math.sin(wd * k));
-      }
-      e = Math.max(0, Math.min(1.008, e));
+      const k = Math.min(1, (performance.now() - t0) / M2_SLOW / mp.dur);
+      const e = Motion.springValue(k, mp.zeta, omega);
       if (f) {
         f.style.left = (from.left + (to.left - from.left) * e).toFixed(2) + 'px';
         f.style.top = (from.top + (to.top - from.top) * e).toFixed(2) + 'px';
@@ -436,7 +393,7 @@
     document.body.classList.add('is-collapsed', 'm2-anim');
     m2Set(M2_EXPANDED);
     if (window.__perfMark) window.__perfMark();
-    m2Spring(M2_EXPANDED, shape, motionDur(false), false, async () => {
+    m2Spring(M2_EXPANDED, shape, false, async () => {
       try { if (api) await api.motion2End({ collapsed: true, mode: view.mode }); } catch (_) { /* ignore */ }
       m2Clear();
       document.body.classList.remove('m2-anim');
@@ -455,7 +412,7 @@
     try { if (api && api.railPlan) plan = await api.railPlan(); } catch (_) { /* ignore */ }
     if (plan && plan.inside && plan.shell) {
       m2Set(M2_EXPANDED);
-      m2Spring(M2_EXPANDED, plan.shell, motionDur(false), false, async () => {
+      m2Spring(M2_EXPANDED, plan.shell, false, async () => {
         try { if (api) await api.motion2End({ collapsed: true, mode: 'rail' }); } catch (_) { /* ignore */ }
         m2Clear();
         document.body.classList.remove('m2-anim');
@@ -480,7 +437,7 @@
     // 先把窗口托到目标矩形（边缘条时贴边），外壳仍在起点，再在页面里长出来
     try { if (api) await api.motion2Begin({ mode: view.mode }); } catch (_) { /* ignore */ }
     if (window.__perfMark) window.__perfMark();
-    m2Spring(start, M2_EXPANDED, motionDur(true), true, async () => {
+    m2Spring(start, M2_EXPANDED, true, async () => {
       document.body.classList.remove('is-collapsed');
       document.body.classList.remove('m2-anim');
       document.body.classList.remove('m2-expanding');
@@ -703,7 +660,7 @@
       v = v.replace(/!!\s*$/, '').trim();
     }
     if (!v) return;
-    S.tasks.unshift(toTask({ id: uid(), text: v, p, due: composerDue }));
+    S.tasks.unshift(Tasks.toTask({ id: uid(), text: v, p, due: composerDue }));
     input.value = '';
     composerDue = Dates.todayStr();
     renderComposerDue();
@@ -728,7 +685,7 @@
         // 这期间被删掉了（先勾后删）：删除时已经取消登记，这里就不归档
         if (!finishing.delete(id)) return;
         S.tasks = S.tasks.filter((x) => x.id !== id);
-        S.archived.push(toArchived(t));
+        S.archived.push(Tasks.toArchived(t));
         persist('finish');
         render();
       }, 300);
@@ -754,7 +711,7 @@
       btn.textContent = '撤回';
       btn.addEventListener('click', () => {
         S.archived = S.archived.filter((x) => x.id !== t.id);
-        S.tasks.unshift(toTask(Object.assign({}, t, { due: liftDue(t.due) })));
+        S.tasks.unshift(Tasks.toTask(Object.assign({}, t, { due: Tasks.liftDue(t.due) })));
         persist();
         render();
         toast('已恢复到列表');
@@ -1064,25 +1021,14 @@
   }
 
   /* ---------------- 导入 ---------------- */
-  /* 导入是按 id 去重的合并，不覆盖现有清单；截止日期、创建时间原样带回。返回新增条数 */
+  /* 导入是按 id 去重的合并，不覆盖现有清单；截止日期、创建时间原样带回。
+     规则在 shared/tasks.js（有单测），这里只负责落到页面状态上。返回新增条数 */
   function applyImport(r) {
-    const seen = new Set(S.tasks.map((t) => t.id));
-    let added = 0;
-    (r.tasks || []).forEach((t) => {
-      if (!t || !t.text || seen.has(t.id)) return;
-      seen.add(t.id);
-      S.tasks.push(toTask(t));
-      added += 1;
-    });
-    const archSeen = new Set(S.archived.map((a) => a.id));
-    (r.archived || []).forEach((a) => {
-      if (!a || !a.text || archSeen.has(a.id)) return;
-      archSeen.add(a.id);
-      S.archived.push(toArchived(a));
-      added += 1;
-    });
-    if (added) { persist(); render(); }
-    return added;
+    const merged = Tasks.mergeImport(S.tasks, S.archived, r);
+    S.tasks = merged.tasks;
+    S.archived = merged.archived;
+    if (merged.added) { persist(); render(); }
+    return merged.added;
   }
 
   /* ---------------- 事件 ---------------- */

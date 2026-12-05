@@ -20,7 +20,11 @@ const {
 const fs = require('fs');
 const path = require('path');
 const url = require('url');
-const TodoDates = require('./shared/dates');
+const TodoTasks = require('./shared/tasks');
+const { clampNumber, zetaFromBounce, motionParams, springValue } = require('./shared/motion');
+// 几何常量与算法在 shared/geometry.js，渲染层用同一份算 MOTION2 的目标矩形
+const Geo = require('./shared/geometry');
+const { EXPANDED, COLLAPSED, MODES, RAIL_PEEK } = Geo;
 
 const STORE_VERSION = 2;
 
@@ -33,47 +37,11 @@ try {
 app.setPath('userData', PROFILE_DIR);
 const STORE_FILE = path.join(APP_DIR, 'tasks.json');
 
-/* ---------------- 尺寸常量 ---------------- */
-const EXPANDED = { width: 320, height: 452 };
-const COLLAPSED = {
-  pill: { width: 274, height: 52 },   // 药丸条（默认）
-  orb:  { width: 56,  height: 56 },   // 圆钮
-  rail: { width: 12,  height: 132 }   // 边缘条
-};
-const RAIL_PEEK = 36;                 // 悬停"探头"宽度
-const RAIL_MARGIN = 16;               // 边缘条离屏幕上下边的安全距离
-const MODES = ['pill', 'orb', 'rail'];
 const FALLBACK_HOTKEY = 'Control+Alt+Space';  // 用户热键被占用时的兜底
 let hotkeyRegistered = false;
 const APP_USER_MODEL_ID = 'com.local.stickytodo';
 const AUTOSTART_ARG = '--autostart';          // 开机自启时附加参数：静默启动、不抢焦点
 const autoStarted = process.argv.includes(AUTOSTART_ARG);
-
-/** 数值设置兜底：非数字/NaN 回默认值，越界截断 */
-function clampNumber(value, min, max, fallback) {
-  const n = Number(value);
-  if (!isFinite(n)) return fallback;
-  return Math.max(min, Math.min(max, n));
-}
-
-/** 回弹百分比 → 阻尼比（一阶超调量公式），0 回弹即临界阻尼 */
-function zetaFromBounce(percent) {
-  const o = Math.max(0, Math.min(5, Number(percent) || 0)) / 100;
-  if (o <= 0.0001) return 1;
-  const ln = Math.log(1 / o);
-  return Math.max(0.6, Math.min(1, ln / Math.sqrt(Math.PI * Math.PI + ln * ln)));
-}
-
-/** 当前动效参数：时长线性缩放角频率，保持阻尼形状不变 */
-function motionParams(expand) {
-  const s = (store && store.settings) || DEFAULTS.settings;
-  const dur = expand
-    ? clampNumber(s.motionExpand, 240, 900, 460)
-    : clampNumber(s.motionCollapse, 180, 700, 300);
-  const zeta = expand ? zetaFromBounce(s.motionBounce) : 1;
-  const omega = (expand ? 6.4 : 5.7) / (dur / 1000);
-  return { dur, zeta, omega };
-}
 
 const DEFAULTS = {
   version: STORE_VERSION,
@@ -137,19 +105,8 @@ function normalizeTask(raw, archived) {
   if (!text) return null;
   const id = cleanId(raw.id) ||
     ((archived ? 'impa-' : 't-') + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
-  const base = { id, text, p: raw.p ? 1 : 0 };
-  if (archived) {
-    return {
-      ...base,
-      due: TodoDates.cleanDue(raw.due, null),
-      doneAt: Number.isFinite(Number(raw.doneAt)) ? Number(raw.doneAt) : Date.now()
-    };
-  }
-  return {
-    ...base,
-    due: TodoDates.cleanDue(raw.due, TodoDates.todayStr()),
-    at: Number.isFinite(Number(raw.at)) ? Number(raw.at) : Date.now()
-  };
+  // 字段形状只有 shared/tasks.js 一份定义
+  return archived ? TodoTasks.toArchived({ ...raw, id, text }) : TodoTasks.toTask({ ...raw, id, text });
 }
 
 function normalizeList(list, archived) {
@@ -392,12 +349,7 @@ function displayFor(bounds) {
 }
 
 function clampToWorkArea(b) {
-  const wa = displayFor(b).workArea;
-  const width = Math.min(b.width, wa.width);
-  const height = Math.min(b.height, wa.height);
-  const x = Math.min(Math.max(b.x, wa.x), wa.x + wa.width - width);
-  const y = Math.min(Math.max(b.y, wa.y), wa.y + wa.height - height);
-  return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
+  return Geo.clampToWorkArea(b, displayFor(b).workArea);
 }
 
 /** 展开态矩形（只存 x/y，宽高固定） */
@@ -413,7 +365,6 @@ function expandedRect() {
 /** 由展开态推导当前收起形态的矩形 */
 function collapsedRect(which) {
   const exp = expandedRect();
-  const wa = displayFor(exp).workArea;
   if (which === 'pill') {
     return clampToWorkArea({ x: exp.x, y: exp.y, width: COLLAPSED.pill.width, height: COLLAPSED.pill.height });
   }
@@ -426,18 +377,7 @@ function collapsedRect(which) {
     });
   }
   // rail：贴当前屏左/右缘，垂直位置由 railRatio 决定（可在收起态拖动调整）
-  const side = store.settings.railSide === 'left' ? 'left' : 'right';
-  const ratio = Math.max(0, Math.min(1, Number(store.settings.railRatio)));
-  const r = COLLAPSED.rail;
-  const minY = wa.y + RAIL_MARGIN;
-  const maxY = wa.y + wa.height - r.height - RAIL_MARGIN;
-  const y = Math.round(Math.min(Math.max(wa.y + ratio * wa.height - r.height / 2, minY), maxY));
-  return {
-    x: Math.round(side === 'left' ? wa.x : wa.x + wa.width - r.width),
-    y,
-    width: r.width,
-    height: r.height
-  };
+  return Geo.railRect(displayFor(exp).workArea, store.settings.railSide, Number(store.settings.railRatio));
 }
 
 /** 从边缘条展开时，窗口贴到边缘的展开矩形（保证边缘条在窗口内可见） */
@@ -498,10 +438,8 @@ function applyBounds(target, opts) {
     return;
   }
   const expand = !!(opts && opts.expand);
-  const mp = motionParams(expand);
+  const mp = motionParams((store && store.settings) || DEFAULTS.settings, expand);
   const dur = mp.dur;
-  const zeta = mp.zeta;
-  const omega = mp.omega;
   const perfDurs = [];
   const perfTicks = [];
   if (PERF) {
@@ -514,15 +452,7 @@ function applyBounds(target, opts) {
     if (!win || win.isDestroyed()) { clearInterval(animTimer); return; }
     const now = Date.now();
     const k = Math.min(1, (now - t0) / dur);
-    let e;
-    if (zeta >= 0.999) {
-      e = 1 - Math.exp(-omega * k) * (1 + omega * k);
-    } else {
-      const wd = omega * Math.sqrt(1 - zeta * zeta);
-      const decay = Math.exp(-zeta * omega * k);
-      e = 1 - decay * (Math.cos(wd * k) + (zeta * omega / wd) * Math.sin(wd * k));
-    }
-    e = Math.max(0, Math.min(1.008, e));
+    const e = springValue(k, mp.zeta, mp.omega);
     const frame = {
       x: Math.round(from.x + (t.x - from.x) * e),
       y: Math.round(from.y + (t.y - from.y) * e),
@@ -852,11 +782,8 @@ function setMode(nextMode) {
 
 /* ---------------- 拖拽（收起态用） ---------------- */
 function clampPosition(x, y, w, h) {
-  const wa = displayFor({ x, y, width: w, height: h }).workArea;
-  return {
-    x: Math.round(Math.min(Math.max(x, wa.x), wa.x + wa.width - w)),
-    y: Math.round(Math.min(Math.max(y, wa.y), wa.y + wa.height - h))
-  };
+  const r = Geo.clampToWorkArea({ x, y, width: w, height: h }, displayFor({ x, y, width: w, height: h }).workArea);
+  return { x: r.x, y: r.y };
 }
 
 function commitDragPosition() {
@@ -1062,25 +989,21 @@ function sanitizeList(data) {
     const key = cleanId(t.id) || (text + '|' + (t.at || 0));
     if (taskSeen.has(key)) continue;
     taskSeen.add(key);
-    tasks.push({
+    tasks.push(TodoTasks.toTask({
+      ...t,
       id: cleanId(t.id) || ('imp-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
-      text,
-      p: t.p ? 1 : 0,
-      due: TodoDates.cleanDue(t.due, TodoDates.todayStr()),
-      at: Number.isFinite(Number(t.at)) ? Number(t.at) : Date.now()
-    });
+      text
+    }));
   }
   const archived = [];
   for (const a of archIn) {
     const text = cleanText(a && a.text);
     if (!text) continue;
-    archived.push({
+    archived.push(TodoTasks.toArchived({
+      ...a,
       id: cleanId(a.id) || ('impa-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
-      text,
-      p: a.p ? 1 : 0,
-      due: TodoDates.cleanDue(a.due, null),
-      doneAt: Number.isFinite(Number(a.doneAt)) ? Number(a.doneAt) : Date.now()
-    });
+      text
+    }));
   }
   return { tasks, archived };
 }
@@ -1269,17 +1192,11 @@ ipc.handle('win:peek', (on) => {
   return true;
 });
 
-/* 边缘条拖动：只允许停在屏幕左/右边缘，上下留 RAIL_MARGIN 安全距离 */
+/* 边缘条拖动：只允许停在屏幕左/右边缘，上下留安全距离（算法在 shared/geometry.js） */
 function railDropPoint(p) {
   const pt = { x: Math.round(p.x), y: Math.round(p.y) };
   const wa = displayFor({ x: pt.x, y: pt.y, width: 1, height: 1 }).workArea;
-  const r = COLLAPSED.rail;
-  const side = pt.x < wa.x + wa.width / 2 ? 'left' : 'right';
-  const minY = wa.y + RAIL_MARGIN;
-  const maxY = wa.y + wa.height - r.height - RAIL_MARGIN;
-  const y = Math.min(Math.max(Math.round(pt.y - r.height / 2), minY), maxY);
-  const ratio = Math.max(0, Math.min(1, (y + r.height / 2 - wa.y) / wa.height));
-  return { side, ratio, x: side === 'left' ? wa.x : wa.x + wa.width - r.width, y, width: r.width, height: r.height };
+  return Geo.railDropRect(wa, pt.x, pt.y);
 }
 
 let railSideSent = null;

@@ -8,6 +8,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron . --enable-logging",
+    "test": "node --test \"test/*.test.js\"",
     "dist": "node scripts/dist.js",
     "dist:nsis": "node scripts/dist.js nsis",
     "dist:portable": "node scripts/dist.js portable"
