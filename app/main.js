@@ -106,6 +106,12 @@ let isQuitting = false;
 let collapsed = false;
 let mode = 'pill';
 let writeTimer = null;
+let writeDirty = false;      // 有改动还没成功写进文件
+let writeFails = 0;          // 连续写失败的次数，成功后清零
+let writeNotified = false;   // 已经告诉过渲染层"保存失败"，成功后要再告诉一次
+let writeLastError = '';     // 最近一次写失败的原因，退出拦截时给用户看
+let abandonWrites = false;   // 退出时用户选了「仍要退出」：放弃没写进去的改动
+let sessionEnding = false;   // 系统正在关机 / 注销，不要弹对话框拖住关机
 let animTimer = null;
 let dragState = null;
 let railDragging = false;
@@ -274,35 +280,67 @@ function dailyBackup() {
   }
 }
 
+/* 连续写失败后的重试间隔，之后固定用最后一档 */
+const WRITE_RETRY_DELAYS = [1000, 3000, 10000];
+
+/* 写一次。返回"是否已经没有待写的改动"：写失败不算完，会排一次退避重试 */
 function writeStoreNow() {
-  if (!store) return false;
-  // 文件读不了或来自更高版本：这次运行宁可什么都不存，
-  // 也不拿空清单 / 降级后的数据去盖原文件
-  if (storeReadOnly) return false;
+  if (!store) return true;
+  // 只读会话、或退出时用户选了放弃：本来就不落盘
+  if (storeReadOnly || abandonWrites) return true;
   try {
     ensureDir();
     dailyBackup();
     const tmp = STORE_FILE + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(store, null, 2), 'utf8');
     fs.renameSync(tmp, STORE_FILE);
-    return true;
   } catch (e) {
     console.error('[store] write failed:', e && e.message);
+    writeFails += 1;
+    writeDirty = true;
+    writeLastError = String((e && (e.code || e.message)) || e);
+    // 第一次失败多半是杀毒扫描之类的一瞬间，不打扰用户；连着失败才提示
+    if (writeFails >= 2 && !writeNotified) {
+      writeNotified = true;
+      sendWriteState(false);
+    }
+    clearTimeout(writeTimer);
+    const wait = WRITE_RETRY_DELAYS[Math.min(writeFails - 1, WRITE_RETRY_DELAYS.length - 1)];
+    writeTimer = setTimeout(() => { writeTimer = null; writeStoreNow(); }, wait);
     return false;
   }
+  writeDirty = false;
+  writeFails = 0;
+  if (writeNotified) {
+    writeNotified = false;
+    sendWriteState(true);
+  }
+  return true;
+}
+
+function sendWriteState(ok) {
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send('store:write-state', {
+    ok,
+    file: path.basename(STORE_FILE),
+    error: ok ? null : writeLastError
+  });
 }
 
 function scheduleWrite() {
+  writeDirty = true;
+  // 正在失败重试：按退避的节奏来，不因为新改动提前再去撞同一个占用
+  if (writeFails > 0 && writeTimer) return;
   clearTimeout(writeTimer);
   writeTimer = setTimeout(() => { writeTimer = null; writeStoreNow(); }, 300);
 }
 
+/* 立即写一次（退出前、自检收尾）。返回"是否已经没有待写的改动" */
 function flushWrite() {
-  if (writeTimer) {
-    clearTimeout(writeTimer);
-    writeTimer = null;
-  }
-  writeStoreNow();
+  clearTimeout(writeTimer);
+  writeTimer = null;
+  if (!writeDirty) return true;
+  return writeStoreNow();
 }
 
 /* ---------------- 几何 ---------------- */
@@ -942,7 +980,7 @@ function createWindow() {
           fs.writeFileSync(STORE_FILE, newerRaw);
           const rnew = await probe();
           check('store-read-newer', rnew.ro === true && !!rnew.notice && rnew.s.tasks.length === 1);
-          check('store-readonly-nowrite', writeStoreNow() === false && fs.readFileSync(STORE_FILE, 'utf8') === newerRaw);
+          check('store-readonly-nowrite', writeStoreNow() === true && fs.readFileSync(STORE_FILE, 'utf8') === newerRaw);
           fs.unlinkSync(STORE_FILE);
           const rmiss = await probe();
           check('store-read-missing', !rmiss.ro && !rmiss.notice && rmiss.s.tasks.length === 0);
@@ -952,6 +990,20 @@ function createWindow() {
           fs.rmdirSync(STORE_FILE);
           storeReadOnly = false;
           storeNotice = null;
+          // 落盘失败：把临时文件的位置换成目录，制造一次真实的写失败
+          fs.mkdirSync(STORE_FILE + '.tmp');
+          writeDirty = true;
+          writeFails = 0;
+          writeNotified = false;
+          check('write-fail-silent', writeStoreNow() === false && writeFails === 1 && !writeNotified && !!writeTimer);
+          clearTimeout(writeTimer);
+          writeTimer = null;
+          check('write-fail-notified', writeStoreNow() === false && writeFails === 2 && writeNotified && writeDirty);
+          fs.rmdirSync(STORE_FILE + '.tmp');
+          clearTimeout(writeTimer);
+          writeTimer = null;
+          check('write-recover', writeStoreNow() === true && writeFails === 0 && !writeNotified && !writeDirty &&
+            JSON.parse(fs.readFileSync(STORE_FILE, 'utf8')).version === 2);
           // 全局热键：注册 / 非法组合 / 恢复
           const origHotkey = store.settings.hotkey;
           check('hotkey-register', applyHotkey('Control+Alt+F9') === true && globalShortcut.isRegistered('Control+Alt+F9'));
@@ -1248,8 +1300,31 @@ function createWindow() {
           console.log('[uitest] finish lock / restore / import', JSON.stringify(lock));
           const lockOk = !!(lock && lock.hook && lock.dbl && lock.del && lock.revive && lock.restore && lock.imp &&
             lock.lift && lock.editOk && lock.undoOk && lock.dayOk);
+          // 落盘失败 → 提示条 + 设置页「数据」留一行；写成功后撤掉
+          clearTimeout(writeTimer);
+          writeTimer = null;
+          writeFails = 0;
+          writeNotified = false;
+          writeDirty = true;
+          fs.mkdirSync(STORE_FILE + '.tmp');
+          const w1 = writeStoreNow();
+          clearTimeout(writeTimer);
+          writeTimer = null;
+          const w2 = writeStoreNow();
+          clearTimeout(writeTimer);
+          writeTimer = null;
+          await sleep(150);
+          const warnShown = JSON.parse(await run("JSON.stringify({ toast: document.getElementById('toast').textContent, warn: document.getElementById('dataWarn').hidden ? '' : document.getElementById('dataWarn').textContent })"));
+          fs.rmdirSync(STORE_FILE + '.tmp');
+          writeStoreNow();
+          await sleep(150);
+          const warnCleared = await run("document.getElementById('dataWarn').hidden ? 'hidden' : document.getElementById('dataWarn').textContent");
+          const toastAfter = await run("document.getElementById('toast').textContent");
+          console.log('[uitest] write-state notice', JSON.stringify({ w1, w2, warnShown, warnCleared, toastAfter }));
+          const writeOk = w1 === false && w2 === false && /保存失败/.test(warnShown.toast) && /重试/.test(warnShown.warn) &&
+            warnCleared === 'hidden' && toastAfter === '数据已保存';
           const cursorOk = cursor.length === 2 && cursor.every((c) => c === 'pointer');
-          console.log(sheetClosed && cursorOk && hotkeyOk && autostartOk && motionOk && enterOk && dueOk && lockOk ? 'UITEST_PASS' : 'UITEST_FAIL');
+          console.log(sheetClosed && cursorOk && hotkeyOk && autostartOk && motionOk && enterOk && dueOk && lockOk && writeOk ? 'UITEST_PASS' : 'UITEST_FAIL');
         } catch (err) {
           console.error('[uitest]', err);
         }
@@ -1827,6 +1902,9 @@ if (!gotLock) {
     // Windows 通知需要显式 AppUserModelID，否则 toast 会被系统忽略
     try { app.setAppUserModelId(APP_USER_MODEL_ID); } catch (e) { /* ignore */ }
     store = await readStore();
+    // 启动后先算"有待写的改动"：和以前一样，即使什么都不改，退出时也会把
+    // 整理过的数据写回去（例如把 v1 文件升级成 v2）
+    writeDirty = true;
     // 开机自启以系统登录项为准（用户可能在任务管理器里关过）
     const asInfo = autostartInfo();
     if (asInfo.supported && store.settings.autostart !== asInfo.enabled) {
@@ -1872,7 +1950,35 @@ if (!gotLock) {
     flushWrite();
   });
 
-  app.on('before-quit', () => { isQuitting = true; });
+  app.on('session-end', () => { sessionEnding = true; });
+
+  app.on('before-quit', (e) => {
+    isQuitting = true;
+    if (sessionEnding) return;
+    // 还有改动没写进文件（多半是被别的程序占着）：先别退，让用户决定
+    if (abandonWrites || flushWrite()) return;
+    e.preventDefault();
+    isQuitting = false;
+    if (win && !win.isDestroyed()) {
+      try { win.show(); } catch (_) { /* ignore */ }
+    }
+    const choice = dialog.showMessageBoxSync({
+      type: 'warning',
+      title: '便签 TODO',
+      message: '有改动还没保存到数据文件',
+      detail: (writeLastError ? '上次失败的原因：' + writeLastError + '\n' : '') +
+        '文件可能正被其它程序占用。可以关掉占用它的程序后重试；' +
+        '选「仍要退出」会丢掉自上次成功保存以来的改动。',
+      buttons: ['重试', '仍要退出'],
+      defaultId: 0,
+      cancelId: 0,             // 直接关掉对话框等同于「重试」，不会误丢数据
+      noLink: true
+    });
+    abandonWrites = choice !== 0;
+    isQuitting = true;
+    // 等这次 before-quit 处理完再重新退出：写成功了就正常退出，否则还会回到这里
+    setTimeout(() => app.quit(), 0);
+  });
 
   // 交给托盘控制，不随窗口关闭退出
   app.on('window-all-closed', () => { });

@@ -238,15 +238,34 @@
     if (el) el.classList.remove('show');
   }
 
-  /* 数据异常（损坏 / 读不了 / 来自更高版本）：启动时 toast 一次，
-     并在设置页「数据」里留一行，关掉窗口再回来还能看到 */
-  function showNotice(notice) {
+  /* 设置页「数据」分区的常驻说明：按来源各记一行，问题解决了就撤掉 */
+  const warns = new Map();
+  function setWarn(key, text) {
+    if (text) warns.set(key, text); else warns.delete(key);
     const el = $('#dataWarn');
-    if (el) {
-      el.hidden = false;
-      el.textContent = notice.detail || notice.message;
-    }
+    if (!el) return;
+    const lines = Array.from(warns.values());
+    el.hidden = !lines.length;
+    el.textContent = lines.join('\n');
+  }
+
+  /* 启动时的数据异常（损坏 / 读不了 / 来自更高版本）：toast 一次，并在「数据」里留一行，
+     关掉窗口再回来还能看到 */
+  function showNotice(notice) {
+    setWarn('boot', notice.detail || notice.message);
     toast(notice.message, 9000);
+  }
+
+  /* 落盘失败（文件被占用等）：主进程连续失败后才通知，写成功后再通知一次 */
+  function onWriteState(s) {
+    if (!s) return;
+    if (s.ok) {
+      setWarn('write', null);
+      toast('数据已保存');
+    } else {
+      setWarn('write', `改动还没写进 ${s.file}（${s.error}），正在自动重试；文件可能被其它程序占用。`);
+      toast('数据保存失败，正在重试…', 8000);
+    }
   }
 
   /* reason 可选：'finish' 表示这次保存是勾选完成造成的，主进程据此决定要不要发"全部完成" */
@@ -1323,6 +1342,7 @@
     });
 
     if (api.onRailSide) api.onRailSide((side) => setRailSide(side));
+    if (api.onWriteState) api.onWriteState(onWriteState);
   }
 
   boot();

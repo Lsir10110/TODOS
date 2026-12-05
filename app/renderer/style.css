@@ -567,9 +567,9 @@ kbd{
 .data-row button:disabled{cursor:not-allowed;opacity:.5}
 .data-note{font-size:9.5px;color:var(--ink-3);line-height:1.6;margin-top:7px;word-break:break-all}
 .data-note code{background:rgba(43,51,70,.06);padding:1px 4px;border-radius:3px;font-size:9px}
-/* 数据异常说明：只在启动时读不出正常数据的情况下出现 */
+/* 数据异常说明：只在启动时读不出正常数据、或落盘连续失败时出现 */
 .data-warn{
-  margin-top:7px;font-size:9.5px;line-height:1.55;color:#B98537;
+  margin-top:7px;font-size:9.5px;line-height:1.55;color:#B98537;white-space:pre-line;
   background:rgba(185,133,55,.10);border-radius:6px;padding:5px 7px;
 }
 .data-warn[hidden]{display:none}
