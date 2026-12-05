@@ -783,7 +783,7 @@
     box.innerHTML = '';
     if (!S.archived.length) {
       const el = document.createElement('div');
-      el.style.cssText = 'font-size:11.5px;color:#8b94a6;padding:18px 2px';
+      el.style.cssText = 'font-size:11.5px;color:var(--ink-3);padding:18px 2px';
       el.textContent = '还没有归档内容';
       box.appendChild(el);
       return;
