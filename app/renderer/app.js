@@ -101,6 +101,23 @@
     return d && d > today ? d : today;
   }
 
+  /* ---------------- 跨零点 ---------------- */
+  /* "今天"按本地日期算。应用挂过夜后，输入框的默认日期、列表里的"今天 / 明天"、
+     药丸条上的日期都得跟着换，所以记着上次看到的日期，变了就重算一遍。 */
+  let dayStamp = Dates.todayStr();
+
+  function checkDayChange() {
+    const today = Dates.todayStr();
+    if (today === dayStamp) return false;
+    dayStamp = today;
+    // 输入框里还停着昨天或更早的日期：回到今天。选过的未来日期不动。
+    // 只在跨天这一刻做——平时用户主动选一个过去的日期是允许的（新建一条已逾期的）
+    if (composerDue < today) composerDue = today;
+    renderComposerDue();
+    render();
+    return true;
+  }
+
   /* ---------------- 截止日期 ---------------- */
   function dueLabel(due) {
     const d = Dates.cleanDue(due, Dates.todayStr());
@@ -232,12 +249,14 @@
     toast(notice.message, 9000);
   }
 
-  function persist() {
+  /* reason 可选：'finish' 表示这次保存是勾选完成造成的，主进程据此决定要不要发"全部完成" */
+  function persist(reason) {
     if (!api) return;
     api.save({
       tasks: S.tasks,
       archived: S.archived,
-      settings: Object.assign({}, S.settings, { mode: view.mode })
+      settings: Object.assign({}, S.settings, { mode: view.mode }),
+      reason: reason || null
     });
   }
 
@@ -462,7 +481,16 @@
   }
 
   // 仅供 STICKY_UITEST 驱动内部逻辑（主进程只在带该环境变量时附加 ?uitest=1）
-  if (QUERY.has('uitest')) window.__uitest = { state: () => S, applyImport, rerender: () => render() };
+  if (QUERY.has('uitest')) {
+    window.__uitest = {
+      state: () => S,
+      applyImport,
+      rerender: () => render(),
+      setComposerDue: (d) => { composerDue = d; renderComposerDue(); },
+      fakeDay: (d) => { dayStamp = d; },            // 假装上次看到的日期是 d
+      checkDay: () => checkDayChange()
+    };
+  }
 
   function setCollapsed(next) {
     if (view.collapsed === next) return;
@@ -650,6 +678,7 @@
     const input = $('#input');
     let v = input.value.trim();
     if (!v) return;
+    checkDayChange();     // 挂过夜、定时检查还没跑到：先把默认日期拉回今天
     let p = 0;
     if (/!!\s*$/.test(v)) {
       p = 1;
@@ -682,7 +711,7 @@
         if (!finishing.delete(id)) return;
         S.tasks = S.tasks.filter((x) => x.id !== id);
         S.archived.push(toArchived(t));
-        persist();
+        persist('finish');
         render();
       }, 300);
     }, 300);
@@ -753,7 +782,8 @@
   /* ---------------- 行内编辑 ---------------- */
   /* 双击任务文字进入编辑；回车 / 点别处保存，Esc 取消。
      结尾的 !! 与输入框是同一套语法：编辑框里带出来，删掉就是取消「重要」。 */
-  let editState = null;      // { id, draft }：正在编辑的任务，重绘时据此恢复编辑框
+  let editState = null;      // { id, input, draft }：正在编辑的任务，重绘时据此恢复编辑框
+  let rendering = false;     // 列表重建期间置位，见 startEdit 里的 blur 处理
 
   function startEdit(t, body, draft) {
     const input = document.createElement('input');
@@ -766,9 +796,12 @@
     input.focus();
     if (draft == null) input.select();
 
+    let closed = false;      // 提交时重建这一行还会再触发一次 blur，close 只能走一遍
     const close = (save) => {
+      if (closed) return;
       // 重绘后同一任务换了个新编辑框，旧框迟到的 blur 不该动现在的编辑状态
       if (editState && editState.input !== input) return;
+      closed = true;
       editState = null;
       let changed = false;
       if (save) {
@@ -797,7 +830,9 @@
       if (e.key === 'Enter') { e.preventDefault(); close(true); }
       if (e.key === 'Escape') { e.preventDefault(); close(false); }
     });
-    input.addEventListener('blur', () => close(true));
+    // 页面持有焦点时，重建列表会在摘掉编辑框之前先派发一次 blur。那不是用户点到别处：
+    // 这时保留编辑状态，render() 随后会用新编辑框接上，草稿不丢
+    input.addEventListener('blur', () => { if (!rendering) close(true); });
   }
 
   function fillRowBody(body, t) {
@@ -829,6 +864,15 @@
   }
 
   function render() {
+    rendering = true;
+    try {
+      renderNow();
+    } finally {
+      rendering = false;
+    }
+  }
+
+  function renderNow() {
     const pending = S.tasks.filter((t) => !finishing.has(t.id));
     const done = S.archived.length;
     const total = pending.length + done;
@@ -1202,6 +1246,15 @@
         }
       }
     });
+
+    // 跨零点：对齐到整分，每分钟查一次；窗口重新可见或聚焦时也查（休眠唤醒、从托盘唤出）
+    function tickMinute() {
+      checkDayChange();
+      setTimeout(tickMinute, (60 - new Date().getSeconds()) * 1000 + 5);
+    }
+    tickMinute();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDayChange(); });
+    window.addEventListener('focus', checkDayChange);
 
     bindDrag($('#pill'));
     bindDrag($('#orb'));

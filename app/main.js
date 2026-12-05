@@ -580,6 +580,12 @@ function applyAutostart(enabled) {
   }
 }
 
+/* 「全部完成」通知的触发条件：由勾选完成把清单清空才发。
+   删除最后一条、导入、改设置都不发。M4 会把口径收窄到"今天到期的待办"，届时只改这里。 */
+function shouldNotifyAllDone(reason, before, after) {
+  return reason === 'finish' && before > 0 && after === 0;
+}
+
 function notifyAllDone() {
   try {
     if (!store || !store.settings || store.settings.notifyAllDone === false) return;
@@ -958,6 +964,12 @@ function createWindow() {
             check('autostart-dev-unsupported', as.ok === false && as.supported === false && !!as.error);
           }
           check('notify-default', store.settings.notifyAllDone === true);
+          // 「全部完成」只认勾选完成：删除最后一条（不带 reason）不触发
+          check('notify-reason',
+            shouldNotifyAllDone('finish', 1, 0) === true &&
+            shouldNotifyAllDone(undefined, 1, 0) === false &&
+            shouldNotifyAllDone('finish', 2, 1) === false &&
+            shouldNotifyAllDone('finish', 0, 0) === false);
           check('motion-default',
             store.settings.motionExpand === 460 &&
             store.settings.motionCollapse === 300 &&
@@ -1106,9 +1118,11 @@ function createWindow() {
             if (!T) return { hook: false };
             const tomorrow = Du.addDays(Du.todayStr(), 1);
             const add = async (text, offset) => {
-              document.getElementById('btnDue').click();
-              await wait(200);
-              document.querySelector('.due-quick button[data-offset="' + offset + '"]').click();
+              if (offset != null) {
+                document.getElementById('btnDue').click();
+                await wait(200);
+                document.querySelector('.due-quick button[data-offset="' + offset + '"]').click();
+              }
               const input = document.getElementById('input');
               input.value = text;
               input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1179,11 +1193,13 @@ function createWindow() {
             dblOn('UI 回归：待修改');
             edit().value = 'UI 回归：已修改';
             key('Enter');
-            const committed = !edit() && of(x.id).text === 'UI 回归：已修改';
+            // 页面持有焦点时，提交会让编辑框再收一次 blur：只能提交一次，行里只能有一份文字
+            const textCount = () => rowOf('UI 回归：已修改').querySelectorAll('.row-text').length;
+            const committed = !edit() && of(x.id).text === 'UI 回归：已修改' && textCount() === 1;
             dblOn('UI 回归：已修改');
             edit().value = 'UI 回归：已修改 !!';
             key('Enter');
-            const marked = of(x.id).p === 1 && !!rowOf('UI 回归：已修改').querySelector('.em');
+            const marked = of(x.id).p === 1 && !!rowOf('UI 回归：已修改').querySelector('.em') && textCount() === 1;
             dblOn('UI 回归：已修改');
             const prefilled = !!edit() && edit().value === 'UI 回归：已修改 !!';
             edit().value = 'UI 回归：已修改';
@@ -1204,11 +1220,34 @@ function createWindow() {
             document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
             const restoredByKeys = at(u1.id) === i1 && of(u1.id).due === u1.due;
             const undoOk = undoShown && restored && restoredByKeys;
-            return { hook: true, dbl, del, revive, restore, imp, lift, editOk, undoOk };
+            // 8) 跨零点：停在过去的默认日期回到今天（选过的未来日期不动），新任务不带昨天的日期
+            const yst = Du.addDays(Du.todayStr(), -1);
+            const dueBtn = document.getElementById('btnDue');
+            T.setComposerDue(yst);
+            T.fakeDay(yst);
+            const travelled = T.checkDay() === true && dueBtn.textContent.trim() === '今天';
+            T.setComposerDue(Du.addDays(Du.todayStr(), 2));
+            T.fakeDay(yst);
+            const keptFuture = T.checkDay() === true && dueBtn.textContent.trim() === '后天';
+            T.setComposerDue(yst);
+            T.fakeDay(yst);
+            const z = await add('UI 回归：跨零点', null);
+            const addHealed = !!z && z.due === Du.todayStr() && dueBtn.textContent.trim() === '今天';
+            // 窗口聚焦 / 重新可见这两个入口也会触发检查
+            T.setComposerDue(yst);
+            T.fakeDay(yst);
+            window.dispatchEvent(new Event('focus'));
+            const onFocus = dueBtn.textContent.trim() === '今天';
+            T.setComposerDue(yst);
+            T.fakeDay(yst);
+            document.dispatchEvent(new Event('visibilitychange'));
+            const onVisible = dueBtn.textContent.trim() === '今天';
+            const dayOk = travelled && keptFuture && addHealed && onFocus && onVisible;
+            return { hook: true, dbl, del, revive, restore, imp, lift, editOk, undoOk, dayOk, focused: document.hasFocus() };
           })()`);
           console.log('[uitest] finish lock / restore / import', JSON.stringify(lock));
           const lockOk = !!(lock && lock.hook && lock.dbl && lock.del && lock.revive && lock.restore && lock.imp &&
-            lock.lift && lock.editOk && lock.undoOk);
+            lock.lift && lock.editOk && lock.undoOk && lock.dayOk);
           const cursorOk = cursor.length === 2 && cursor.every((c) => c === 'pointer');
           console.log(sheetClosed && cursorOk && hotkeyOk && autostartOk && motionOk && enterOk && dueOk && lockOk ? 'UITEST_PASS' : 'UITEST_FAIL');
         } catch (err) {
@@ -1468,8 +1507,8 @@ ipcMain.handle('store:save', (e, payload) => {
   }
   store.settings.mode = mode;
   store.settings.collapsed = collapsed;
-  // 最后一条待办被勾掉/删除时发一条系统通知（设置里可关）
-  if (pendingBefore > 0 && store.tasks.length === 0) notifyAllDone();
+  // 最后一条待办被勾掉时发一条系统通知（设置里可关）；删除最后一条不算
+  if (shouldNotifyAllDone(payload.reason, pendingBefore, store.tasks.length)) notifyAllDone();
   scheduleWrite();
   return { ok: true };
 });
