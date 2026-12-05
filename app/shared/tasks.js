@@ -32,11 +32,12 @@
     };
   }
 
-  /* 撤回到待办时用：原截止日已经过了就抬到今天，避免刚撤回就逾期（方案 §5） */
-  function liftDue(due) {
-    const today = Dates.todayStr();
+  /* 撤回到待办时用：原截止日已经过了就抬到今天，避免刚撤回就逾期（方案 §5）。
+     today 可传入冻结日期（STICKY_TODAY），不在测试里偷偷用真实日期 */
+  function liftDue(due, today) {
+    const base = Dates.isValidDate(today) ? today : Dates.todayStr();
     const d = Dates.cleanDue(due, null);
-    return d && d > today ? d : today;
+    return d && d > base ? d : base;
   }
 
   /* 主清单：今天及以后，不含逾期。排序与 docs 一致：due 升序 → 重要降序 → 创建时间升序。

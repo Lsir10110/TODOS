@@ -35,6 +35,10 @@ test('liftDue：原日期已过或没有就抬到今天，未来的保留', () =
   assert.equal(liftDue(yesterday), today);
   assert.equal(liftDue(null), today);
   assert.equal(liftDue('不是日期'), today);
+  // 冻结日期：撤销时按传入的"今天"抬，不偷用真实日期
+  assert.equal(liftDue(yesterday, '2026-12-20'), '2026-12-20');
+  assert.equal(liftDue('2026-12-22', '2026-12-20'), '2026-12-22');
+  assert.equal(liftDue(null, '不是日期'), today);
 });
 
 test('mainTasks：只留今天及以后，按 due → 重要 → 创建时间排序，不改原数组', () => {

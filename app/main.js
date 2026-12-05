@@ -606,10 +606,16 @@ function applyAutostart(enabled) {
   }
 }
 
-/* 「全部完成」通知的触发条件：由勾选完成把清单清空才发。
-   删除最后一条、导入、改设置都不发。M4 会把口径收窄到"今天到期的待办"，届时只改这里。 */
-function shouldNotifyAllDone(reason, before, after) {
-  return reason === 'finish' && before > 0 && after === 0;
+/* 「今天全部完成」通知的触发条件：勾选完成把**今天到期**的待办清空才发。
+   删除、导入、改设置都不发；未来任务还剩多少不影响。 */
+function shouldNotifyAllDone(reason, todayBefore, todayAfter) {
+  return reason === 'finish' && todayBefore > 0 && todayAfter === 0;
+}
+
+/* 测试/截图可冻结"今天"；通知计数必须和渲染层看到的是同一天 */
+function todayForNotify() {
+  const frozen = process.env.STICKY_TODAY;
+  return TodoDates.isValidDate(frozen) ? frozen : TodoDates.todayStr();
 }
 
 function notifyAllDone() {
@@ -618,7 +624,7 @@ function notifyAllDone() {
     if (!Notification.isSupported()) return;
     const n = new Notification({
       title: '今天的任务全部完成',
-      body: '清单清空了，休息一下 ☕',
+      body: '今天到期的事都做完了，休息一下 ☕',
       silent: false
     });
     n.on('click', () => {
@@ -1000,7 +1006,8 @@ ipc.handle('store:load', () => ({
 
 ipc.handle('store:save', (payload) => {
   if (!payload) return { ok: false };
-  const pendingBefore = store.tasks.length;
+  const today = todayForNotify();
+  const todayBefore = store.tasks.filter((t) => t.due === today).length;
   if (Array.isArray(payload.tasks)) store.tasks = normalizeList(payload.tasks, false);
   if (Array.isArray(payload.archived)) store.archived = normalizeList(payload.archived, true);
   store.version = STORE_VERSION;
@@ -1027,8 +1034,9 @@ ipc.handle('store:save', (payload) => {
   }
   store.settings.mode = mode;
   store.settings.collapsed = collapsed;
-  // 最后一条待办被勾掉时发一条系统通知（设置里可关）；删除最后一条不算
-  if (shouldNotifyAllDone(payload.reason, pendingBefore, store.tasks.length)) notifyAllDone();
+  // 今天最后一条到期待办被勾掉时发一条系统通知（设置里可关）；删除最后一条不算
+  const todayAfter = store.tasks.filter((t) => t.due === today).length;
+  if (shouldNotifyAllDone(payload.reason, todayBefore, todayAfter)) notifyAllDone();
   scheduleWrite();
   return { ok: true };
 });

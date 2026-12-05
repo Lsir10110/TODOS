@@ -16,6 +16,11 @@ const TodoTasks = require('../shared/tasks');
 
 const PERF = process.env.STICKY_PERF === '1';
 
+/* 测试里的"今天"和主进程/渲染层保持一致：STICKY_TODAY 合法时用它 */
+function testToday() {
+  return TodoDates.isValidDate(process.env.STICKY_TODAY) ? process.env.STICKY_TODAY : TodoDates.todayStr();
+}
+
 module.exports.install = function install(ctx) {
   const {
     win, store, APP_DIR, STORE_FILE, EXPANDED,
@@ -284,7 +289,7 @@ module.exports.install = function install(ctx) {
           check('save-tasks', st.tasks.length === 2 && st.tasks[0].text === '自检任务' && st.tasks[1].text === '坏日期');
           check('save-archived', st.archived.length === 1);
           check('save-settings', st.settings.theme === 'mint' && st.settings.glass === 70);
-          const todayForTest = TodoDates.todayStr();
+          const todayForTest = testToday();
           check('save-due',
             st.version === 2 && st.tasks[0].text === '自检任务' && st.tasks[0].due === '2026-12-05' &&
             st.tasks[1].due === todayForTest && st.archived[0].due === '2026-12-01');
@@ -374,11 +379,11 @@ module.exports.install = function install(ctx) {
             ['system', 'light', 'dark'].includes(store.settings.appearance));
           // 逾期是派生视图：主清单只留今天及以后，逾期单独排序；输入数组不被搬动
           const odInput = [
-            { id: 'm1', due: '2026-12-06', p: 0, at: 2 },
-            { id: 'm2', due: '2026-12-05', p: 1, at: 9 },
-            { id: 'm3', due: '2026-12-05', p: 1, at: 3 },
-            { id: 'm4', due: '2026-12-04', p: 1, at: 8 },
-            { id: 'm5', due: '2026-12-03', p: 0, at: 9 }
+            { id: 'm1', due: TodoDates.addDays(todayForTest, 1), p: 0, at: 2 },
+            { id: 'm2', due: todayForTest, p: 1, at: 9 },
+            { id: 'm3', due: todayForTest, p: 1, at: 3 },
+            { id: 'm4', due: TodoDates.addDays(todayForTest, -1), p: 1, at: 8 },
+            { id: 'm5', due: TodoDates.addDays(todayForTest, -2), p: 0, at: 9 }
           ];
           const odMain = TodoTasks.mainTasks(odInput, todayForTest);
           const odLate = TodoTasks.overdueTasks(odInput, todayForTest);
@@ -386,11 +391,13 @@ module.exports.install = function install(ctx) {
             odMain.map((t) => t.id).join(',') === 'm3,m2,m1' &&
             odLate.map((t) => t.id).join(',') === 'm5,m4' &&
             odInput.map((t) => t.id).join(',') === 'm1,m2,m3,m4,m5');
-          // 「全部完成」只认勾选完成：删除最后一条（不带 reason）不触发
+          // 「今天全部完成」只认勾选完成把今天到期的清空：未来任务还剩多少不影响
           check('notify-reason',
             shouldNotifyAllDone('finish', 1, 0) === true &&
+            shouldNotifyAllDone('finish', 2, 0) === true &&
             shouldNotifyAllDone(undefined, 1, 0) === false &&
             shouldNotifyAllDone('finish', 2, 1) === false &&
+            shouldNotifyAllDone('finish', 1, 1) === false &&
             shouldNotifyAllDone('finish', 0, 0) === false);
           check('motion-default',
             store.settings.motionExpand === 460 &&
@@ -467,7 +474,7 @@ module.exports.install = function install(ctx) {
           const overdueOk = await run(`(async () => {
             const T = window.__uitest;
             const Du = window.TodoDates;
-            const today = Du.todayStr();
+            const today = T.today();
             const yest = Du.addDays(today, -1);
             const id = 'ui-od-' + Date.now().toString(36);
             T.applyImport({ tasks: [{ id, text: 'UI 回归：逾期', p: 0, due: yest, at: 1 }], archived: [] });
@@ -610,8 +617,9 @@ module.exports.install = function install(ctx) {
           console.log('[uitest] enter button', enterOk);
           // 日期胶囊：输入框选「明天」→ 新增带 due；行内胶囊改到「后天」
           const dueOk = await run(`(async () => {
+            const T = window.__uitest;
             const Du = window.TodoDates;
-            const today = Du.todayStr();
+            const today = T.today();
             const btn = document.getElementById('btnDue');
             if (!btn) return false;
             btn.click();
@@ -678,7 +686,8 @@ module.exports.install = function install(ctx) {
             const T = window.__uitest;
             const Du = window.TodoDates;
             if (!T) return { hook: false };
-            const tomorrow = Du.addDays(Du.todayStr(), 1);
+            const today = T.today();
+            const tomorrow = Du.addDays(today, 1);
             const add = async (text, offset) => {
               if (offset != null) {
                 document.getElementById('btnDue').click();
@@ -741,7 +750,7 @@ module.exports.install = function install(ctx) {
               !!ia && ia.due === '2026-01-10' && ia.p === 1 && ia.doneAt === 456;
             archRow('UI 回归：导入归档').querySelector('button').click();
             const lifted = T.state().tasks.find((x) => x.id === impArchId);
-            const lift = !!lifted && lifted.due === Du.todayStr();
+            const lift = !!lifted && lifted.due === today;
             // 6) 双击改文字：回车保存、Esc 取消、!! 双向生效、编辑中途重绘不丢草稿
             document.getElementById('closeArch').click();
             const of = (id) => T.state().tasks.find((q) => q.id === id);
@@ -789,18 +798,18 @@ module.exports.install = function install(ctx) {
             const restoredByKeys = at(u1.id) === i1 && of(u1.id).due === u1.due;
             const undoOk = undoShown && restored && restoredByKeys;
             // 8) 跨零点：停在过去的默认日期回到今天（选过的未来日期不动），新任务不带昨天的日期
-            const yst = Du.addDays(Du.todayStr(), -1);
+            const yst = Du.addDays(today, -1);
             const dueBtn = document.getElementById('btnDue');
             T.setComposerDue(yst);
             T.fakeDay(yst);
             const travelled = T.checkDay() === true && dueBtn.textContent.trim() === '今天';
-            T.setComposerDue(Du.addDays(Du.todayStr(), 2));
+            T.setComposerDue(Du.addDays(today, 2));
             T.fakeDay(yst);
             const keptFuture = T.checkDay() === true && dueBtn.textContent.trim() === '后天';
             T.setComposerDue(yst);
             T.fakeDay(yst);
             const z = await add('UI 回归：跨零点', null);
-            const addHealed = !!z && z.due === Du.todayStr() && dueBtn.textContent.trim() === '今天';
+            const addHealed = !!z && z.due === today && dueBtn.textContent.trim() === '今天';
             // 窗口聚焦 / 重新可见这两个入口也会触发检查
             T.setComposerDue(yst);
             T.fakeDay(yst);

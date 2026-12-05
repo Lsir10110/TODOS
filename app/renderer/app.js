@@ -557,6 +557,7 @@
   if (QUERY.has('uitest')) {
     window.__uitest = {
       state: () => S,
+      today: () => todayStr(),
       applyImport,
       rerender: () => render(),
       setComposerDue: (d) => { composerDue = d; renderComposerDue(); },
@@ -878,7 +879,7 @@
     btn.textContent = '撤回';
     btn.addEventListener('click', () => {
       S.archived = S.archived.filter((x) => x.id !== t.id);
-      S.tasks.unshift(Tasks.toTask(Object.assign({}, t, { due: Tasks.liftDue(t.due) })));
+      S.tasks.unshift(Tasks.toTask(Object.assign({}, t, { due: Tasks.liftDue(t.due, todayStr()) })));
       persist();
       render();
       toast('已恢复到列表');
