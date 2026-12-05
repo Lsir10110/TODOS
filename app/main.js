@@ -21,6 +21,7 @@ const fs = require('fs');
 const path = require('path');
 const url = require('url');
 const TodoTasks = require('./shared/tasks');
+const TodoDates = require('./shared/dates');
 const { clampNumber, zetaFromBounce, motionParams, springValue } = require('./shared/motion');
 // 几何常量与算法在 shared/geometry.js，渲染层用同一份算 MOTION2 的目标矩形
 const Geo = require('./shared/geometry');
@@ -705,6 +706,8 @@ function createWindow() {
   if (process.env.STICKY_PERF === '1') query.perf = '1';
   if (process.env.STICKY_MOTION2 !== '0') query.motion2 = '1';
   if (process.env.STICKY_M2_SLOW) query.slow = String(process.env.STICKY_M2_SLOW);
+  // 测试/截图可冻结"今天"；非法值忽略，别让查询参数把日期搞坏
+  if (TodoDates.isValidDate(process.env.STICKY_TODAY)) query.today = process.env.STICKY_TODAY;
   if (process.env.STICKY_MORPHFX === '0') query.nofx = '1';
   if (process.env.STICKY_NOFADE === '1') query.nofade = '1';
   if (process.env.STICKY_UITEST === '1') query.uitest = '1';

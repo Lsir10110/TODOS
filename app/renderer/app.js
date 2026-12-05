@@ -64,7 +64,13 @@
 
   /* 截止日期工具（shared/dates.js 由 index.html 先加载） */
   const Dates = window.TodoDates;
-  let composerDue = Dates.todayStr();
+  /* STICKY_TODAY 由主进程转成 ?today=YYYY-MM-DD：测试/截图时冻结"今天"，不影响真实运行 */
+  const TODAY_PARAM = new URLSearchParams(location.search).get('today');
+  const TODAY_FIXED = Dates.isValidDate(TODAY_PARAM) ? TODAY_PARAM : null;
+  function todayStr() {
+    return TODAY_FIXED || Dates.todayStr();
+  }
+  let composerDue = todayStr();
   let dueTarget = null;
 
   /* 小工具 */
@@ -80,10 +86,10 @@
   /* ---------------- 跨零点 ---------------- */
   /* "今天"按本地日期算。应用挂过夜后，输入框的默认日期、列表里的"今天 / 明天"、
      药丸条上的日期都得跟着换，所以记着上次看到的日期，变了就重算一遍。 */
-  let dayStamp = Dates.todayStr();
+  let dayStamp = todayStr();
 
   function checkDayChange() {
-    const today = Dates.todayStr();
+    const today = todayStr();
     if (today === dayStamp) return false;
     dayStamp = today;
     // 输入框里还停着昨天或更早的日期：回到今天。选过的未来日期不动。
@@ -96,8 +102,8 @@
 
   /* ---------------- 截止日期 ---------------- */
   function dueLabel(due) {
-    const d = Dates.cleanDue(due, Dates.todayStr());
-    const n = Dates.diffDays(Dates.todayStr(), d);
+    const d = Dates.cleanDue(due, todayStr());
+    const n = Dates.diffDays(todayStr(), d);
     if (n === 0) return '今天';
     if (n === 1) return '明天';
     if (n === 2) return '后天';
@@ -108,7 +114,7 @@
   }
 
   function dueState(due) {
-    const n = Dates.diffDays(Dates.todayStr(), Dates.cleanDue(due, Dates.todayStr()));
+    const n = Dates.diffDays(todayStr(), Dates.cleanDue(due, todayStr()));
     if (n < 0) return 'late';
     if (n === 0) return 'today';
     return '';
@@ -136,7 +142,7 @@
     const current = target === 'composer'
       ? composerDue
       : (S.tasks.find((t) => t.id === target.id) || {}).due;
-    const due = Dates.cleanDue(current, Dates.todayStr());
+    const due = Dates.cleanDue(current, todayStr());
     $('#dueInput').value = due;
     pop.hidden = false;
 
@@ -158,25 +164,42 @@
     pop.style.left = Math.round(left) + 'px';
     pop.style.top = Math.round(top) + 'px';
 
-    const n = Dates.diffDays(Dates.todayStr(), due);
+    const n = Dates.diffDays(todayStr(), due);
     $$('.due-quick button').forEach((b) => b.classList.toggle('on', Number(b.dataset.offset) === n && n >= 0));
   }
 
   function applyDue(date) {
-    const clean = Dates.cleanDue(date, Dates.todayStr());
+    const clean = Dates.cleanDue(date, todayStr());
     if (dueTarget === 'composer') {
       composerDue = clean;
       renderComposerDue();
     } else if (dueTarget && dueTarget.id) {
       const t = S.tasks.find((x) => x.id === dueTarget.id);
       if (t) {
+        const wasOverdue = t.due < todayStr();
         t.due = clean;
         persist();
         render();
-        toast('截止日期改为' + dueLabel(clean));
+        if (wasOverdue) {
+          const d = new Date(clean + 'T00:00:00');
+          toast(`已安排到 ${d.getMonth() + 1}月${d.getDate()}日`);
+        } else {
+          toast('截止日期改为' + dueLabel(clean));
+        }
       }
     }
     closeDuePop();
+  }
+
+  /* 逾期行的一键改期：改完立刻离开逾期清单，回主清单对应位置 */
+  function reschedule(t, date) {
+    const clean = Dates.cleanDue(date, todayStr());
+    t.due = clean;
+    persist();
+    closeDuePop();
+    render();
+    const d = new Date(clean + 'T00:00:00');
+    toast(`已安排到 ${d.getMonth() + 1}月${d.getDate()}日`);
   }
 
   function hexToRgb(hex) {
@@ -719,8 +742,10 @@
     });
     const settingsBtn = $('#btnOpenSettings');
     const archBtn = $('#openArch');
+    const overdueBtn = $('#openOverdue');
     if (settingsBtn) settingsBtn.setAttribute('aria-expanded', String(!!open && open.id === 'settings'));
     if (archBtn) archBtn.setAttribute('aria-expanded', String(!!open && open.id === 'arch'));
+    if (overdueBtn) overdueBtn.setAttribute('aria-expanded', String(!!open && open.id === 'overdue'));
   }
 
   function openSheet(sel, opener) {
@@ -733,6 +758,7 @@
     el.classList.add('open', 'animating');
     applySheetState();
     if (sel === '#arch') renderArch();
+    if (sel === '#overdue') renderOverdue();
     clearTimeout(el._animTimer);
     el._animTimer = setTimeout(() => el.classList.remove('animating'), 380);
     // 打开后把焦点送进面板：关闭时再还给触发它的按钮
@@ -763,7 +789,8 @@
     applySheetState();
     if (opts && opts.silent) return;
     if (focusInside) {
-      const fallback = closedId === 'settings' ? $('#btnOpenSettings') : $('#openArch');
+      const fallback = closedId === 'settings' ? $('#btnOpenSettings')
+        : (closedId === 'overdue' ? $('#openOverdue') : $('#openArch'));
       const target = returnTo && returnTo.isConnected ? returnTo : fallback;
       if (target && !document.body.classList.contains('is-collapsed') && target.offsetParent !== null) {
         requestAnimationFrame(() => {
@@ -798,7 +825,7 @@
     if (!v) return;
     S.tasks.unshift(Tasks.toTask({ id: uid(), text: v, p, due: composerDue }));
     input.value = '';
-    composerDue = Dates.todayStr();
+    composerDue = todayStr();
     renderComposerDue();
     syncComposer();
     persist();
@@ -896,6 +923,70 @@
       };
       archRaf = requestAnimationFrame(more);
     }
+  }
+
+  /* ---------------- 逾期清单 ---------------- */
+  /* 逾期是从 due 派生的视图，不从 S.tasks 里搬走；行结构复用主列表，
+     操作区给「今天 / 明天 / 选日期」，改完 due 就自然回到主清单 */
+  function overdueRow(t) {
+    const row = document.createElement('div');
+    row.className = 'row overdue-row';
+
+    const check = document.createElement('button');
+    check.className = 'check';
+    check.title = '完成';
+    check.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
+    check.addEventListener('click', (e) => { e.stopPropagation(); finish(t.id, row); });
+
+    const body = document.createElement('div');
+    body.className = 'row-body';
+    fillRowBody(body, t);
+    const days = document.createElement('div');
+    days.className = 'overdue-days';
+    days.textContent = `逾期 ${Dates.diffDays(t.due, todayStr())} 天`;
+    body.appendChild(days);
+
+    const actions = document.createElement('div');
+    actions.className = 'overdue-actions';
+    const todayBtn = document.createElement('button');
+    todayBtn.type = 'button';
+    todayBtn.textContent = '今天';
+    todayBtn.addEventListener('click', () => reschedule(t, todayStr()));
+    const tomorrowBtn = document.createElement('button');
+    tomorrowBtn.type = 'button';
+    tomorrowBtn.textContent = '明天';
+    tomorrowBtn.addEventListener('click', () => reschedule(t, Dates.addDays(todayStr(), 1)));
+    const pickBtn = document.createElement('button');
+    pickBtn.type = 'button';
+    pickBtn.textContent = '选日期';
+    pickBtn.addEventListener('click', () => openDuePop(pickBtn, { id: t.id }));
+    actions.append(todayBtn, tomorrowBtn, pickBtn);
+
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.title = '删除';
+    del.textContent = '×';
+    del.addEventListener('click', (e) => { e.stopPropagation(); removeTask(t); });
+
+    row.append(check, body, actions, del);
+    return row;
+  }
+
+  function renderOverdue() {
+    const box = $('#overdueList');
+    if (!box) return;
+    const items = Tasks.overdueTasks(S.tasks.filter((t) => !finishing.has(t.id)), todayStr());
+    box.innerHTML = '';
+    if (!items.length) {
+      const el = document.createElement('div');
+      el.className = 'overdue-empty';
+      el.textContent = '没有逾期任务，保持住。';
+      box.appendChild(el);
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    items.forEach((t) => frag.appendChild(overdueRow(t)));
+    box.appendChild(frag);
   }
 
   /* ---------------- 删除撤销 ---------------- */
@@ -1013,23 +1104,38 @@
   }
 
   function renderNow() {
+    const today = todayStr();
     const pending = S.tasks.filter((t) => !finishing.has(t.id));
+    const main = Tasks.mainTasks(pending, today);
+    const overdue = Tasks.overdueTasks(pending, today);
+    const todayPending = main.filter((t) => t.due === today);
+    const doneToday = S.archived.filter((a) => a.due === today).length;
     const done = S.archived.length;
-    const total = pending.length + done;
-    const pct = total ? Math.round((done / total) * 100) : 0;
+    const totalToday = todayPending.length + doneToday;
+    const pct = totalToday ? Math.round((doneToday / totalToday) * 100) : 0;
 
     const list = $('#list');
     list.innerHTML = '';
 
-    if (!pending.length) {
+    if (!main.length) {
       const el = document.createElement('div');
       el.className = 'empty';
-      el.innerHTML = done
-        ? '<span>✓</span>今天的事都做完了<br>按 n 记一笔临时的事'
-        : '<span>＋</span>还没有任务<br>在下面输入，回车添加';
+      if (overdue.length) {
+        el.innerHTML = `<span>!</span>还有 ${overdue.length} 条逾期<br>`;
+        const link = document.createElement('button');
+        link.type = 'button';
+        link.className = 'empty-link';
+        link.textContent = '去处理 →';
+        link.addEventListener('click', () => openSheet('#overdue', link));
+        el.appendChild(link);
+      } else if (doneToday) {
+        el.innerHTML = '<span>✓</span>今天的事都做完了<br>按 n 记一笔临时的事';
+      } else {
+        el.innerHTML = '<span>＋</span>还没有任务<br>在下面输入，回车添加';
+      }
       list.appendChild(el);
     } else {
-      pending.forEach((t) => {
+      main.forEach((t) => {
         const row = document.createElement('div');
         row.className = 'row';
 
@@ -1055,7 +1161,7 @@
         due.type = 'button';
         due.className = 'due-chip ' + dueState(t.due);
         due.textContent = dueLabel(t.due);
-        due.title = '截止 ' + Dates.cleanDue(t.due, Dates.todayStr()) + '（点击改期）';
+        due.title = '截止 ' + Dates.cleanDue(t.due, today) + '（点击改期）';
         due.addEventListener('click', (e) => {
           e.stopPropagation();
           openDuePop(due, { id: t.id });
@@ -1066,33 +1172,45 @@
       });
     }
 
-    // 进度环
+    // 进度环只算今天：未来任务不拉低完成度，逾期也不混进来
     $('#bigArc').style.strokeDashoffset = String(100.5 - (100.5 * pct) / 100);
     $('#pillArc').style.strokeDashoffset = String(75.4 - (75.4 * pct) / 100);
     $('#orbArc').style.strokeDashoffset = String(157 - (157 * pct) / 100);
     $('#bigPct').textContent = pct + '%';
-    $('#progressFill').style.width = (pending.length ? Math.max(pct, 4) : (total ? 100 : 0)) + '%';
+    $('#progressFill').style.width = (todayPending.length ? Math.max(pct, 4) : (totalToday ? 100 : 0)) + '%';
 
-    // 日期
-    const d = new Date();
+    // 日期：测试/截图用 ?today= 冻结时，标题也跟着冻结
+    const d = new Date(today + 'T00:00:00');
     const dateTxt = `周${'日一二三四五六'[d.getDay()]} · ${d.getMonth() + 1}月${d.getDate()}日`;
     $('#hSub').textContent = dateTxt;
 
     // 三种收起态
-    $('#pillNum').textContent = String(pending.length);
-    $('#pillMain').textContent = pending.length
-      ? `今天还有 ${pending.length} 件事`
-      : (total ? '今天的事都完成了' : '今天还没有任务');
-    $('#pillSub').textContent = `${dateTxt} · 已完成 ${done}`;
-    $('#orbN').textContent = String(pending.length);
-    $('#railN').textContent = String(pending.length);
+    const n = todayPending.length;
+    $('#pillNum').textContent = String(n);
+    $('#pillMain').textContent = n
+      ? `今天还有 ${n} 件事`
+      : (doneToday ? '今天的事都完成了' : (overdue.length ? '今天没有到期任务' : '今天还没有任务'));
+    $('#pillSub').textContent = `${dateTxt} · 已完成 ${doneToday}` + (overdue.length ? ` · 逾期 ${overdue.length}` : '');
+    $('#orbN').textContent = String(n);
+    $('#railN').textContent = String(n);
 
+    // 归档条：逾期徽标只在有逾期时出现
     $('#archCount').textContent = `已完成 ${done}`;
-    document.body.classList.toggle('urgent', pending.some((t) => t.p));
+    const badge = $('#openOverdue');
+    const sep = $('#overdueSep');
+    const num = $('#overdueNum');
+    if (badge) badge.hidden = !overdue.length;
+    if (sep) sep.hidden = !overdue.length;
+    if (num) num.textContent = String(overdue.length);
+    const sub = $('#overdueSub');
+    if (sub) sub.textContent = `${overdue.length} 条`;
+    document.body.classList.toggle('urgent', main.some((t) => t.p) || overdue.some((t) => t.p));
 
-    // 归档面板没打开就不碰它的 DOM；打开时数据变了（勾选/撤回/导入）再重排
+    // 面板没打开就不碰它的 DOM；打开时数据变了（勾选/改期/撤回/导入）再重排
     const archSheet = $('#arch');
     if (archSheet && archSheet.classList.contains('open')) renderArch();
+    const overdueSheet = $('#overdue');
+    if (overdueSheet && overdueSheet.classList.contains('open')) renderOverdue();
   }
 
   /* ---------------- 高光跟随 ---------------- */
@@ -1218,6 +1336,8 @@
     $('#closeSettings').addEventListener('click', () => closeSheets());
     $('#openArch').addEventListener('click', (e) => openSheet('#arch', e.currentTarget));
     $('#closeArch').addEventListener('click', () => closeSheets());
+    $('#openOverdue').addEventListener('click', (e) => openSheet('#overdue', e.currentTarget));
+    $('#closeOverdue').addEventListener('click', () => closeSheets());
 
     $('#btnFocus').addEventListener('click', () => $('#input').focus());
     $('#input').addEventListener('input', syncComposer);
@@ -1232,7 +1352,7 @@
       const quick = e.target.closest('button[data-offset]');
       if (!quick) return;
       e.preventDefault();
-      applyDue(Dates.addDays(Dates.todayStr(), Number(quick.dataset.offset)));
+      applyDue(Dates.addDays(todayStr(), Number(quick.dataset.offset)));
     });
     $('#dueInput').addEventListener('change', () => applyDue($('#dueInput').value));
     document.addEventListener('pointerdown', (e) => {

@@ -18,7 +18,7 @@
       <div class="grip"><i></i><i></i><i></i></div>
       <div class="h-mid">
         <div class="kicker">TODAY</div>
-        <div class="h-title">今天要做的事</div>
+        <div class="h-title">待办清单</div>
         <div class="h-sub" id="hSub">—</div>
       </div>
       <div class="h-right">
@@ -49,8 +49,12 @@
     <div class="list" id="list"></div>
 
     <div class="arch-strip">
+      <button class="overdue-badge" id="openOverdue" type="button" aria-haspopup="dialog"
+        aria-controls="overdue" aria-expanded="false" hidden>逾期 <span id="overdueNum">0</span></button>
+      <span class="strip-sep" id="overdueSep" hidden>·</span>
       <span id="archCount">已完成 0</span>
-      <button id="openArch" aria-haspopup="dialog" aria-controls="arch" aria-expanded="false">查看归档 →</button>
+      <button id="openArch" class="arch-link" aria-haspopup="dialog" aria-controls="arch"
+        aria-expanded="false">查看归档 →</button>
     </div>
 
     <div class="composer">
@@ -245,6 +249,22 @@
           <code id="storePath">%APPDATA%\StickyTodo\tasks.json</code></p>
         <p class="data-warn" id="dataWarn" hidden></p>
       </div>
+    </div>
+  </div>
+
+  <!-- ================= 逾期面板 ================= -->
+  <div class="sheet" id="overdue" role="dialog" aria-modal="true" aria-labelledby="overdueTitle"
+    aria-hidden="true" inert>
+    <div class="sheet-head">
+      <button class="back" id="closeOverdue" title="返回" aria-label="关闭逾期">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <b id="overdueTitle">已逾期</b>
+      <span class="ver" id="overdueSub">0 条</span>
+    </div>
+    <div class="sheet-body">
+      <div class="arch-list" id="overdueList"></div>
     </div>
   </div>
 

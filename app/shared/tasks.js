@@ -39,6 +39,30 @@
     return d && d > today ? d : today;
   }
 
+  /* 主清单：今天及以后，不含逾期。排序与 docs 一致：due 升序 → 重要降序 → 创建时间升序。
+     逾期是派生视图，不从数组里搬走；这两个函数都返回新数组，不改动原清单 */
+  function byMainOrder(a, b) {
+    if (a.due !== b.due) return a.due < b.due ? -1 : 1;
+    const pa = a.p ? 1 : 0;
+    const pb = b.p ? 1 : 0;
+    if (pa !== pb) return pb - pa;
+    return (Number(a.at) || 0) - (Number(b.at) || 0);
+  }
+
+  function mainTasks(tasks, today) {
+    const t = Dates.cleanDue(today, Dates.todayStr());
+    return (Array.isArray(tasks) ? tasks : [])
+      .filter((x) => x && Dates.isValidDate(x.due) && x.due >= t)
+      .sort(byMainOrder);
+  }
+
+  function overdueTasks(tasks, today) {
+    const t = Dates.cleanDue(today, Dates.todayStr());
+    return (Array.isArray(tasks) ? tasks : [])
+      .filter((x) => x && Dates.isValidDate(x.due) && x.due < t)
+      .sort((a, b) => (a.due !== b.due ? (a.due < b.due ? -1 : 1) : (Number(a.at) || 0) - (Number(b.at) || 0)));
+  }
+
   /* 导入合并：按 id 去重，不覆盖现有清单；文件里重复的 id 也只算第一条。
      截止日期、创建时间原样带回。返回新数组，不改动传进来的两个清单 */
   function mergeImport(tasks, archived, incoming) {
@@ -67,5 +91,5 @@
     };
   }
 
-  return { toTask, toArchived, liftDue, mergeImport };
+  return { toTask, toArchived, liftDue, mainTasks, overdueTasks, mergeImport };
 });

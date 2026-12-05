@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Dates = require('../shared/dates');
-const { toTask, toArchived, liftDue, mergeImport } = require('../shared/tasks');
+const { toTask, toArchived, liftDue, mainTasks, overdueTasks, mergeImport } = require('../shared/tasks');
 
 const today = Dates.todayStr();
 const tomorrow = Dates.addDays(today, 1);
@@ -35,6 +35,36 @@ test('liftDue：原日期已过或没有就抬到今天，未来的保留', () =
   assert.equal(liftDue(yesterday), today);
   assert.equal(liftDue(null), today);
   assert.equal(liftDue('不是日期'), today);
+});
+
+test('mainTasks：只留今天及以后，按 due → 重要 → 创建时间排序，不改原数组', () => {
+  const list = [
+    { id: 'tomorrow', text: '明天', p: 0, due: tomorrow, at: 1 },
+    { id: 'today-old', text: '今天早建', p: 0, due: today, at: 2 },
+    { id: 'today-p', text: '今天重要', p: 1, due: today, at: 9 },
+    { id: 'today-new', text: '今天晚建', p: 0, due: today, at: 8 },
+    { id: 'past', text: '逾期', p: 1, due: yesterday, at: 0 }
+  ];
+  assert.deepEqual(mainTasks(list, today).map((t) => t.id), ['today-p', 'today-old', 'today-new', 'tomorrow']);
+  assert.deepEqual(list.map((t) => t.id), ['tomorrow', 'today-old', 'today-p', 'today-new', 'past']);
+});
+
+test('overdueTasks：只留 due < today，拖得最久的排最前，同天按创建时间', () => {
+  const list = [
+    { id: 'yesterday-late', text: '昨天晚建', p: 0, due: yesterday, at: 9 },
+    { id: 'old', text: '更早', p: 1, due: Dates.addDays(today, -3), at: 5 },
+    { id: 'today', text: '今天', p: 0, due: today, at: 1 },
+    { id: 'yesterday-early', text: '昨天早建', p: 1, due: yesterday, at: 2 }
+  ];
+  assert.deepEqual(overdueTasks(list, today).map((t) => t.id), ['old', 'yesterday-early', 'yesterday-late']);
+});
+
+test('mainTasks / overdueTasks：非法 due 不进任何清单，空输入不抛错', () => {
+  const list = [{ id: 'bad', text: '坏日期', due: '2026-02-31' }, { id: 'none', text: '没有日期' }];
+  assert.deepEqual(mainTasks(list, today), []);
+  assert.deepEqual(overdueTasks(list, today), []);
+  assert.deepEqual(mainTasks(null, today), []);
+  assert.deepEqual(overdueTasks(undefined, today), []);
 });
 
 test('mergeImport：新增、按 id 去重、不改动原清单、再导入一次结果不变', () => {

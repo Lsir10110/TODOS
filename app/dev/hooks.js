@@ -12,6 +12,7 @@ const { app, BrowserWindow, screen, desktopCapturer, globalShortcut } = require(
 const fs = require('fs');
 const path = require('path');
 const TodoDates = require('../shared/dates');
+const TodoTasks = require('../shared/tasks');
 
 const PERF = process.env.STICKY_PERF === '1';
 
@@ -62,6 +63,11 @@ module.exports.install = function install(ctx) {
           await sleep(260);
           await shot('shot-due-row');
           await win.webContents.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); true");
+          await win.webContents.executeJavaScript("document.getElementById('openOverdue').click(); true");
+          await sleep(500);
+          await shot('shot-overdue');
+          await win.webContents.executeJavaScript("document.getElementById('closeOverdue').click(); true");
+          await sleep(420);
           await sleep(120);
           await win.webContents.executeJavaScript("document.getElementById('btnOpenSettings').click(); true");
           await sleep(650);
@@ -366,6 +372,20 @@ module.exports.install = function install(ctx) {
             normalizeAppearance('sepia') === 'system' &&
             normalizeAppearance('dark') === 'dark' &&
             ['system', 'light', 'dark'].includes(store.settings.appearance));
+          // 逾期是派生视图：主清单只留今天及以后，逾期单独排序；输入数组不被搬动
+          const odInput = [
+            { id: 'm1', due: '2026-12-06', p: 0, at: 2 },
+            { id: 'm2', due: '2026-12-05', p: 1, at: 9 },
+            { id: 'm3', due: '2026-12-05', p: 1, at: 3 },
+            { id: 'm4', due: '2026-12-04', p: 1, at: 8 },
+            { id: 'm5', due: '2026-12-03', p: 0, at: 9 }
+          ];
+          const odMain = TodoTasks.mainTasks(odInput, todayForTest);
+          const odLate = TodoTasks.overdueTasks(odInput, todayForTest);
+          check('overdue-partition',
+            odMain.map((t) => t.id).join(',') === 'm3,m2,m1' &&
+            odLate.map((t) => t.id).join(',') === 'm5,m4' &&
+            odInput.map((t) => t.id).join(',') === 'm1,m2,m3,m4,m5');
           // 「全部完成」只认勾选完成：删除最后一条（不带 reason）不触发
           check('notify-reason',
             shouldNotifyAllDone('finish', 1, 0) === true &&
@@ -443,6 +463,35 @@ module.exports.install = function install(ctx) {
         const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         const run = (code) => win.webContents.executeJavaScript(code);
         try {
+          // 逾期入口 → 清单 → 一键改到今天 → 回主清单；导入一条昨天到期的任务来造场景
+          const overdueOk = await run(`(async () => {
+            const T = window.__uitest;
+            const Du = window.TodoDates;
+            const today = Du.todayStr();
+            const yest = Du.addDays(today, -1);
+            const id = 'ui-od-' + Date.now().toString(36);
+            T.applyImport({ tasks: [{ id, text: 'UI 回归：逾期', p: 0, due: yest, at: 1 }], archived: [] });
+            await new Promise((r) => setTimeout(r, 160));
+            const badge = document.getElementById('openOverdue');
+            const badgeOk = !badge.hidden && document.getElementById('overdueNum').textContent === '1';
+            const inMainBefore = Array.from(document.querySelectorAll('#list .row'))
+              .some((r) => r.textContent.includes('UI 回归：逾期'));
+            badge.click();
+            await new Promise((r) => setTimeout(r, 460));
+            const row = Array.from(document.querySelectorAll('#overdueList .row'))
+              .find((r) => r.textContent.includes('UI 回归：逾期'));
+            const listed = !!row && /逾期 1 天/.test(row.textContent);
+            row.querySelector('.overdue-actions button').click();
+            await new Promise((r) => setTimeout(r, 460));
+            const task = T.state().tasks.find((x) => x.id === id);
+            const inMainAfter = Array.from(document.querySelectorAll('#list .row'))
+              .some((r) => r.textContent.includes('UI 回归：逾期'));
+            const moved = !!task && task.due === today && !inMainBefore && inMainAfter;
+            document.getElementById('closeOverdue').click();
+            await new Promise((r) => setTimeout(r, 420));
+            return listed && badgeOk && moved;
+          })()`);
+          console.log('[uitest] overdue entry/reschedule', overdueOk);
           await run("document.getElementById('btnOpenSettings').click(); true");
           await sleep(650);
           // 设置页打开：role/aria 正确，关闭的归档页与主界面进入 inert，焦点落到返回按钮
@@ -785,7 +834,7 @@ module.exports.install = function install(ctx) {
           const writeOk = w1 === false && w2 === false && /保存失败/.test(warnShown.toast) && /重试/.test(warnShown.warn) &&
             warnCleared === 'hidden' && toastAfter === '数据已保存';
           const cursorOk = cursor.length === 2 && cursor.every((c) => c === 'pointer');
-          const flags = { a11yOpenOk, a11yClosedOk, sheetClosed, cursorOk, hotkeyOk, autostartOk, motionOk, appearanceOk, enterOk, dueOk, lockOk, archLazyOk: !!(lock && lock.archLazy), writeOk };
+          const flags = { a11yOpenOk, a11yClosedOk, sheetClosed, cursorOk, hotkeyOk, autostartOk, motionOk, appearanceOk, enterOk, dueOk, overdueOk, lockOk, archLazyOk: !!(lock && lock.archLazy), writeOk };
           console.log('[uitest] flags', JSON.stringify(flags));
           console.log(Object.values(flags).every(Boolean) ? 'UITEST_PASS' : 'UITEST_FAIL');
         } catch (err) {
