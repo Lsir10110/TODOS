@@ -344,6 +344,38 @@ function flushWrite() {
   return writeStoreNow();
 }
 
+/* 自检收尾：先把改动落盘再退出（写不进去时仍会被 before-quit 的确认拦住） */
+function quitNow() {
+  flushWrite();
+  isQuitting = true;
+  app.quit();
+}
+
+/* 开发自检用的状态句柄（dev/hooks.js）：重置 / 读取写失败计数，读写只读标志，取消排队的重试 */
+const testHandles = {
+  resetWrites() {
+    clearTimeout(writeTimer);
+    writeTimer = null;
+    writeDirty = true;
+    writeFails = 0;
+    writeNotified = false;
+  },
+  cancelWriteRetry() {
+    clearTimeout(writeTimer);
+    writeTimer = null;
+  },
+  writes() {
+    return { dirty: writeDirty, fails: writeFails, notified: writeNotified, pending: !!writeTimer };
+  },
+  readFlags() {
+    return { readOnly: storeReadOnly, notice: storeNotice };
+  },
+  clearReadFlags() {
+    storeReadOnly = false;
+    storeNotice = null;
+  }
+};
+
 /* ---------------- 几何 ---------------- */
 function displayFor(bounds) {
   const b = bounds || { x: 0, y: 0, width: EXPANDED.width, height: EXPANDED.height };
@@ -423,6 +455,9 @@ function railShellInExpanded() {
   return { left: r.x - exp.x, top: r.y - exp.y, width: r.width, height: r.height };
 }
 const PERF = process.env.STICKY_PERF === '1';
+/* 开发自检钩子的总开关：带了其中任一环境变量，才把 dev/hooks.js 装上 */
+const DEV_HOOKS = Object.keys(process.env).some((k) =>
+  /^STICKY_(SMOKE|SHOT|MOTIONTEST|MOTIONSTRIP|SELFTEST|UITEST|DESK)$/.test(k));
 
 function perfStats(list) {
   if (!list.length) return { n: 0, p50: 0, p95: 0, max: 0 };
@@ -717,671 +752,8 @@ function createWindow() {
     sendState();
   });
 
-  if (process.env.STICKY_SMOKE === '1') {
-    win.webContents.once('did-finish-load', () => {
-      setTimeout(() => {
-        // 顺带报出数据状态：启动后清单为空、却是只读/带异常提示的，一眼能看出来
-        console.log('SMOKE_OK tasks=' + store.tasks.length + ' readOnly=' + storeReadOnly +
-          (storeNotice ? ' notice=' + storeNotice.message : ''));
-        flushWrite();
-        isQuitting = true;
-        app.quit();
-      }, 2500);
-    });
-  }
-
-  // 开发辅助：STICKY_SHOT=输出目录 → 依次截展开态与三种收起态，然后退出
-  if (process.env.STICKY_SHOT) {
-    const outDir = process.env.STICKY_SHOT;
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    const shot = async (name) => {
-      console.log('[shot]', name, JSON.stringify(win.getBounds()));
-      const img = await win.webContents.capturePage();
-      fs.writeFileSync(path.join(outDir, name + '.png'), img.toPNG());
-    };
-    win.webContents.once('did-finish-load', () => {
-      setTimeout(async () => {
-        try {
-          fs.mkdirSync(outDir, { recursive: true });
-          // 截图铺一层柔和底，导出的 PNG 不透明，避免看图软件把透明角当黑块
-          await win.webContents.executeJavaScript("document.body.classList.add('shot'); true");
-          await sleep(120);
-          await shot('shot-expanded');
-          await win.webContents.executeJavaScript("document.getElementById('btnDue').click(); true");
-          await sleep(260);
-          await shot('shot-due');
-          await win.webContents.executeJavaScript("document.getElementById('btnDue').click(); true");
-          await sleep(120);
-          await win.webContents.executeJavaScript("document.querySelector('.due-chip:not(.today)').click(); true");
-          await sleep(260);
-          await shot('shot-due-row');
-          await win.webContents.executeJavaScript("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); true");
-          await sleep(120);
-          await win.webContents.executeJavaScript("document.getElementById('btnOpenSettings').click(); true");
-          await sleep(650);
-          await shot('shot-settings');
-          await win.webContents.executeJavaScript("document.querySelector('#settings .sheet-body').scrollTop = 360; true");
-          await sleep(320);
-          await shot('shot-settings-window');
-          await win.webContents.executeJavaScript("document.querySelector('#settings .sheet-body').scrollTop = 560; true");
-          await sleep(320);
-          await shot('shot-settings-keys');
-          await win.webContents.executeJavaScript("document.querySelector('#settings .sheet-body').scrollTop = 0; true");
-          await win.webContents.executeJavaScript("document.getElementById('closeSettings').click(); true");
-          await sleep(500);
-          setCollapsed(true, 'pill');
-          await sleep(800);
-          await shot('shot-pill');
-          setMode('orb');
-          await sleep(800);
-          await shot('shot-orb');
-          setMode('rail');
-          await sleep(800);
-          await shot('shot-rail');
-          console.log('SHOT_OK');
-        } catch (err) {
-          console.error('[shot]', err);
-        }
-        flushWrite();
-        isQuitting = true;
-        app.quit();
-      }, 1500);
-    });
-  }
-
-  // 开发辅助：STICKY_MOTIONTEST=1 → 自动收起/展开各一次，配合 STICKY_PERF=1 采样
-  if (process.env.STICKY_MOTIONTEST === '1') {
-    win.webContents.once('did-finish-load', () => {
-      setTimeout(async () => {
-        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-        const m2 = process.env.STICKY_MOTION2 !== '0';
-        const run = (code) => win.webContents.executeJavaScript(code);
-        const digest = async (tag) => {
-          if (!PERF) return;
-          try {
-            const d = await run('window.__perfDigest ? window.__perfDigest() : null');
-            if (d && d.n) console.log('[perf:m2] %s rAF n=%d p50=%sms p95=%sms max=%sms', tag, d.n, d.p50, d.p95, d.max);
-          } catch (_) { /* ignore */ }
-        };
-        await sleep(1200);
-        if (m2) await run('window.__motion2 && window.__motion2.collapse(), true');
-        else setCollapsed(true, store.settings.mode || 'pill');
-        await sleep(1500);
-        await digest('collapse');
-        if (m2) await run('window.__motion2 && window.__motion2.expand(), true');
-        else setCollapsed(false, store.settings.mode || 'pill');
-        await sleep(1600);
-        await digest('expand');
-        flushWrite();
-        isQuitting = true;
-        app.quit();
-      }, 600);
-    });
-  }
-
-  // 开发辅助：STICKY_MOTIONSTRIP=目录 → MOTION2 收起/展开各逐帧 capturePage，供方案评审
-  if (process.env.STICKY_MOTIONSTRIP && process.env.STICKY_MOTION2 !== '0') {
-    const outDir = process.env.STICKY_MOTIONSTRIP;
-    win.webContents.once('did-finish-load', () => {
-      setTimeout(async () => {
-        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-        const fsx = require('fs');
-        try { fsx.mkdirSync(outDir, { recursive: true }); } catch (_) { /* ignore */ }
-        const run = (code) => win.webContents.executeJavaScript(code);
-        console.log('[strip] url=%s slowProbe=%s', win.webContents.getURL(),
-          await run('JSON.stringify({ slow: window.__motion2 && window.__motion2.slow, cls: document.body.className })'));
-        const grab = async (tag, n, step) => {
-          const t0 = Date.now();
-          for (let i = 0; i < n; i++) {
-            await sleep(step);
-            try {
-              const img = await win.webContents.capturePage();
-              const ms = Date.now() - t0;
-              const size = img.getSize();
-              fsx.writeFileSync(path.join(outDir, `${tag}-${String(ms).padStart(4, '0')}ms.png`), img.toPNG());
-              if (i === 0) console.log('[strip] %s first=%dms size=%dx%d', tag, ms, size.width, size.height);
-            } catch (e) {
-              console.log('[strip] grab failed', String(e && e.message));
-            }
-          }
-        };
-        const snap = async (name) => {
-          try {
-            const img = await win.webContents.capturePage();
-            fsx.writeFileSync(path.join(outDir, `${name}.png`), img.toPNG());
-          } catch (_) { /* ignore */ }
-        };
-        await sleep(900);
-        win.show();
-        win.focus();
-        try { await win.webContents.capturePage(); } catch (_) { /* warm up */ }
-        await sleep(200);
-        await run('window.__motion2 && window.__motion2.collapse(), true');
-        await grab('collapse', 12, 28);
-        await sleep(600);
-        await snap('collapse-final-1');
-        await sleep(400);
-        await snap('collapse-final-2');
-        await sleep(500);
-        await run('window.__motion2 && window.__motion2.expand(), true');
-        await grab('expand', 18, 28);
-        await sleep(900);
-        await snap('expand-final-1');
-        await sleep(600);
-        await snap('expand-final-2');
-        await sleep(300);
-        flushWrite();
-        console.log('STRIP_OK');
-        isQuitting = true;
-        app.quit();
-      }, 700);
-    });
-  }
-
-  // 开发辅助：STICKY_SELFTEST=1 → 通过渲染层真实 IPC 走一遍收起/展开/换形态/保存
-  if (process.env.STICKY_SELFTEST === '1') {
-    win.webContents.once('did-finish-load', () => {
-      setTimeout(async () => {
-        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-        const results = [];
-        const check = (name, ok, extra) => {
-          results.push((ok ? 'PASS ' : 'FAIL ') + name + (extra ? ' ' + extra : ''));
-        };
-        try {
-          const run = (code) => win.webContents.executeJavaScript(code);
-          if (win.getBounds().width !== EXPANDED.width) {
-            await run("window.api.collapse({collapsed:false})");
-            await sleep(750);
-          }
-          let b = win.getBounds();
-          check('expanded-size', b.width === 320 && b.height === 452, JSON.stringify(b));
-          const radius = await run("getComputedStyle(document.querySelector('.floater')).borderRadius");
-          const cs = await run("CSS.supports('corner-shape','superellipse(1.6)')");
-          check('css-radius', radius === '30px', radius + ' corner-shape=' + cs);
-          await run("window.api.collapse({collapsed:true, mode:'orb'})");
-          await sleep(750);
-          b = win.getBounds();
-          check('orb-size', b.width === 56 && b.height === 56, JSON.stringify(b));
-          // 收起后面板必须真正从命中测试中退场，否则 header 的 OS 拖拽区会吞掉圆钮/边缘条的点击
-          const panelVis = await run("getComputedStyle(document.querySelector('.panel')).visibility");
-          check('panel-retired-when-collapsed', panelVis === 'hidden', panelVis);
-          await run("window.api.setMode('rail')");
-          await sleep(750);
-          b = win.getBounds();
-          check('rail-size', b.width === 12 && b.height === 132, JSON.stringify(b));
-          const wa = screen.getPrimaryDisplay().workArea;
-          await run(`window.api.railDrag({x:${wa.x + 40}, y:${wa.y + 240}})`);
-          await run('window.api.railDragEnd()');
-          await sleep(200);
-          b = win.getBounds();
-          check('rail-left-edge', b.x === wa.x && b.width === 12, JSON.stringify(b));
-          check('rail-side-left', store.settings.railSide === 'left');
-          await run(`window.api.railDrag({x:${wa.x + wa.width - 40}, y:${wa.y + 240}})`);
-          await run('window.api.railDragEnd()');
-          await sleep(200);
-          b = win.getBounds();
-          check('rail-right-edge', b.x + b.width === wa.x + wa.width, JSON.stringify(b));
-          await run("window.api.collapse({collapsed:false})");
-          await sleep(750);
-          b = win.getBounds();
-          check('expand-back', b.width === 320 && b.height === 452, JSON.stringify(b));
-          await run("window.api.save({tasks:[{id:'x1',text:'自检任务',p:1,due:'2026-12-05'},{id:'x2',text:'坏日期',p:0,due:'2026-02-31'}],archived:[{id:'a9',text:'旧事',p:0,due:'2026-12-01',doneAt:1}],settings:{mode:'pill',theme:'mint',glass:70}})");
-          await sleep(700);
-          const st = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'tasks.json'), 'utf8'));
-          check('save-tasks', st.tasks.length === 2 && st.tasks[0].text === '自检任务' && st.tasks[1].text === '坏日期');
-          check('save-archived', st.archived.length === 1);
-          check('save-settings', st.settings.theme === 'mint' && st.settings.glass === 70);
-          const todayForTest = TodoDates.todayStr();
-          check('save-due',
-            st.version === 2 && st.tasks[0].text === '自检任务' && st.tasks[0].due === '2026-12-05' &&
-            st.tasks[1].due === todayForTest && st.archived[0].due === '2026-12-01');
-          const migrated = normalizeList([{ id: 'm1', text: '旧任务', p: 0 }], false);
-          check('store-migrate', migrated.length === 1 && migrated[0].due === todayForTest);
-          const loaded = await run('window.api.load()');
-          check('store-v2', loaded.version === 2 && loaded.tasks.every((t) => /^\d{4}-\d{2}-\d{2}$/.test(t.due)));
-          const san = sanitizeList({
-            tasks: [
-              { id: 'k1', text: '  两个  空格 ', p: 1, due: '2026-12-05' },
-              { id: 'k1', text: 'dup' },
-              { text: '', due: '2026-01-01' },
-              { id: 'k2', text: '坏日期', due: '2026-02-31' }
-            ],
-            archived: [{ text: 'finished', due: '2026-12-01' }]
-          });
-          check('import-sanitize',
-            san.tasks.length === 2 && san.tasks[0].text === '两个 空格' && san.tasks[0].p === 1 && san.archived.length === 1);
-          check('import-due', san.tasks[0].due === '2026-12-05' && san.tasks[1].due === todayForTest && san.archived[0].due === '2026-12-01');
-          // 目录记忆：存在的目录原样保留；被删掉的目录清空并回退
-          const tmpDir = path.join(app.getPath('temp'), 'sticky-dircheck-' + Date.now());
-          fs.mkdirSync(tmpDir, { recursive: true });
-          store.settings.lastDialogDir = tmpDir;
-          check('dir-memory-keep', rememberedDialogDir() === tmpDir && store.settings.lastDialogDir === tmpDir);
-          const dp = exportDefaultPath();
-          check('dir-memory-export-path', path.dirname(dp) === tmpDir && /^便签TODO-\d{4}-\d{2}-\d{2}\.json$/.test(path.basename(dp)));
-          fs.rmSync(tmpDir, { recursive: true, force: true });
-          check('dir-memory-fallback', rememberedDialogDir() === '' && store.settings.lastDialogDir === '');
-          // 数据文件读取：正常 / 损坏 / 更高版本 / 不存在 / 读不了，各自的落点
-          const probe = async () => {
-            const s = await readStore();
-            return { s, ro: storeReadOnly, notice: storeNotice };
-          };
-          fs.writeFileSync(STORE_FILE, JSON.stringify({
-            version: 2,
-            tasks: [{ id: 'r1', text: '读回', p: 0, due: '2026-12-20', at: 5 }],
-            archived: [{ id: 'r2', text: '归档', p: 0, due: '2026-12-01', doneAt: 6 }],
-            settings: { theme: 'mint' }
-          }));
-          const rok = await probe();
-          check('store-read-ok', !rok.ro && !rok.notice && rok.s.tasks.length === 1 && rok.s.tasks[0].due === '2026-12-20' &&
-            rok.s.archived[0].due === '2026-12-01' && rok.s.settings.theme === 'mint');
-          fs.writeFileSync(STORE_FILE, '{"version":2,"tasks":[{"id":"r1"');
-          const rbk = await probe();
-          check('store-read-corrupt', !rbk.ro && !!rbk.notice && rbk.s.tasks.length === 0 &&
-            fs.readdirSync(APP_DIR).some((f) => /^tasks\.json\.corrupt-\d+$/.test(f)));
-          const newerRaw = '{"version":99,"tasks":[{"id":"r1","text":"未来","p":0,"due":"2026-12-20"}]}';
-          fs.writeFileSync(STORE_FILE, newerRaw);
-          const rnew = await probe();
-          check('store-read-newer', rnew.ro === true && !!rnew.notice && rnew.s.tasks.length === 1);
-          check('store-readonly-nowrite', writeStoreNow() === true && fs.readFileSync(STORE_FILE, 'utf8') === newerRaw);
-          fs.unlinkSync(STORE_FILE);
-          const rmiss = await probe();
-          check('store-read-missing', !rmiss.ro && !rmiss.notice && rmiss.s.tasks.length === 0);
-          fs.mkdirSync(STORE_FILE);                 // 目录当文件读：读不了 → 只读
-          const rbad = await probe();
-          check('store-read-unreadable', rbad.ro === true && !!rbad.notice && rbad.s.tasks.length === 0);
-          fs.rmdirSync(STORE_FILE);
-          storeReadOnly = false;
-          storeNotice = null;
-          // 落盘失败：把临时文件的位置换成目录，制造一次真实的写失败
-          fs.mkdirSync(STORE_FILE + '.tmp');
-          writeDirty = true;
-          writeFails = 0;
-          writeNotified = false;
-          check('write-fail-silent', writeStoreNow() === false && writeFails === 1 && !writeNotified && !!writeTimer);
-          clearTimeout(writeTimer);
-          writeTimer = null;
-          check('write-fail-notified', writeStoreNow() === false && writeFails === 2 && writeNotified && writeDirty);
-          fs.rmdirSync(STORE_FILE + '.tmp');
-          clearTimeout(writeTimer);
-          writeTimer = null;
-          check('write-recover', writeStoreNow() === true && writeFails === 0 && !writeNotified && !writeDirty &&
-            JSON.parse(fs.readFileSync(STORE_FILE, 'utf8')).version === 2);
-          // 全局热键：注册 / 非法组合 / 恢复
-          const origHotkey = store.settings.hotkey;
-          check('hotkey-register', applyHotkey('Control+Alt+F9') === true && globalShortcut.isRegistered('Control+Alt+F9'));
-          check('hotkey-invalid', registerAccel('Bogus+Key') === false);
-          store.settings.hotkey = origHotkey;
-          check('hotkey-restore', applyHotkey(origHotkey, { fallback: true }) === true);
-          // 开机自启：开发模式必须明确拒绝并给出原因；完成通知默认开启
-          const as = applyAutostart(true);
-          if (!app.isPackaged) {
-            check('autostart-dev-unsupported', as.ok === false && as.supported === false && !!as.error);
-          }
-          check('notify-default', store.settings.notifyAllDone === true);
-          // 「全部完成」只认勾选完成：删除最后一条（不带 reason）不触发
-          check('notify-reason',
-            shouldNotifyAllDone('finish', 1, 0) === true &&
-            shouldNotifyAllDone(undefined, 1, 0) === false &&
-            shouldNotifyAllDone('finish', 2, 1) === false &&
-            shouldNotifyAllDone('finish', 0, 0) === false);
-          check('motion-default',
-            store.settings.motionExpand === 460 &&
-            store.settings.motionCollapse === 300 &&
-            Math.abs(store.settings.motionBounce - 0.8) < 1e-9);
-          check('motion-clamp',
-            clampNumber(100, 240, 900, 460) === 240 &&
-            clampNumber(2000, 240, 900, 460) === 900 &&
-            zetaFromBounce(0) === 1 &&
-            zetaFromBounce(0.8) > 0.8 && zetaFromBounce(0.8) < 0.9);
-        } catch (err) {
-          check('exception', false, err && err.message);
-        }
-        console.log(results.join('\n'));
-        console.log(results.every((r) => r.startsWith('PASS')) ? 'SELFTEST_OK' : 'SELFTEST_FAIL');
-        flushWrite();
-        isQuitting = true;
-        app.quit();
-      }, 1500);
-    });
-  }
-
-  // 开发辅助：STICKY_UITEST=1 → 用真实鼠标事件点设置页「返回」，验证命中与关闭
-  if (process.env.STICKY_UITEST === '1') {
-    win.webContents.once('did-finish-load', () => {
-      setTimeout(async () => {
-        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-        const run = (code) => win.webContents.executeJavaScript(code);
-        try {
-          await run("document.getElementById('btnOpenSettings').click(); true");
-          await sleep(650);
-          const cursor = await run("(() => { const a = document.getElementById('btnExport'); const b = document.getElementById('btnImport'); return [getComputedStyle(a).cursor, getComputedStyle(b).cursor]; })()");
-          console.log('[uitest] data buttons cursor =', JSON.stringify(cursor));
-          // 热键录制：点按钮 → 按 Ctrl+Alt+K → 应注册成功并显示新组合，再恢复 Alt+Space
-          await run("document.getElementById('btnHotkey').click(); true");
-          await sleep(200);
-          const recording = await run("document.getElementById('btnHotkey').classList.contains('recording')");
-          await run("window.dispatchEvent(new KeyboardEvent('keydown', { key:'k', code:'KeyK', ctrlKey:true, altKey:true, bubbles:true })); true");
-          await sleep(600);
-          const hotkeyText = await run("document.getElementById('hotkeyText').textContent");
-          const hotkeySet = globalShortcut.isRegistered('Control+Alt+K');
-          console.log('[uitest] hotkey recording=', recording, 'text=', hotkeyText, 'registered=', hotkeySet);
-          await run("window.api.setHotkey('Alt+Space')");
-          await sleep(300);
-          const hotkeyBack = globalShortcut.isRegistered('Alt+Space');
-          const hotkeyOk = recording && /Ctrl \+ Alt \+ K/.test(hotkeyText) && hotkeySet && hotkeyBack;
-          // 开机自启：开发模式下点开关应提示原因且保持关闭
-          await run("document.querySelector('[data-switch=\"autostart\"]').click(); true");
-          await sleep(350);
-          const autoToast = await run("document.getElementById('toast').textContent");
-          const autoOn = await run("document.querySelector('[data-switch=\"autostart\"]').classList.contains('on')");
-          console.log('[uitest] autostart toast=', autoToast, 'on=', autoOn);
-          const autostartOk = !autoOn && /开发模式/.test(autoToast);
-          // 动效设置：改三个滑杆能落盘；点「恢复默认」回到 460/300/0.8
-          const motionOk = await run(`(async () => {
-            const exp = document.getElementById('motionExpandRange');
-            const col = document.getElementById('motionCollapseRange');
-            const bnc = document.getElementById('motionBounceRange');
-            const reset = document.getElementById('btnMotionReset');
-            if (!exp || !col || !bnc || !reset) return false;
-            exp.value = '320'; exp.dispatchEvent(new Event('change', { bubbles: true }));
-            col.value = '520'; col.dispatchEvent(new Event('change', { bubbles: true }));
-            bnc.value = '2.0'; bnc.dispatchEvent(new Event('change', { bubbles: true }));
-            await new Promise((r) => setTimeout(r, 600));
-            const st = await window.api.load();
-            const saved = st && st.settings &&
-              st.settings.motionExpand === 320 && st.settings.motionCollapse === 520 &&
-              Math.abs(st.settings.motionBounce - 2.0) < 1e-6;
-            reset.click();
-            await new Promise((r) => setTimeout(r, 500));
-            const st2 = await window.api.load();
-            const restored = st2 && st2.settings &&
-              st2.settings.motionExpand === 460 && st2.settings.motionCollapse === 300 &&
-              Math.abs(st2.settings.motionBounce - 0.8) < 1e-6;
-            return !!(saved && restored);
-          })()`);
-          console.log('[uitest] motion settings', motionOk);
-          // 输入框右侧「回车」按钮：填内容后点击应新增并清空
-          const enterOk = await run(`(async () => {
-            const input = document.getElementById('input');
-            const btn = document.getElementById('btnAdd');
-            if (!input || !btn) return false;
-            const before = (await window.api.load()).tasks.length;
-            input.value = 'UI 回归：点回车按钮';
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            btn.click();
-            await new Promise((r) => setTimeout(r, 450));
-            const after = (await window.api.load());
-            const added = after.tasks.some((t) => t.text === 'UI 回归：点回车按钮');
-            const cleared = input.value === '';
-            return added && cleared && after.tasks.length === before + 1;
-          })()`);
-          console.log('[uitest] enter button', enterOk);
-          // 日期胶囊：输入框选「明天」→ 新增带 due；行内胶囊改到「后天」
-          const dueOk = await run(`(async () => {
-            const Du = window.TodoDates;
-            const today = Du.todayStr();
-            const btn = document.getElementById('btnDue');
-            if (!btn) return false;
-            btn.click();
-            await new Promise((r) => setTimeout(r, 220));
-            const quick = document.querySelector('.due-quick button[data-offset="1"]');
-            if (!quick) return false;
-            quick.click();
-            await new Promise((r) => setTimeout(r, 160));
-            const chipText = btn.textContent.trim();
-            const input = document.getElementById('input');
-            input.value = 'UI 回归：日期胶囊';
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            document.getElementById('btnAdd').click();
-            await new Promise((r) => setTimeout(r, 480));
-            const st = await window.api.load();
-            const added = st.tasks.find((t) => t.text === 'UI 回归：日期胶囊');
-            const created = !!added && added.due === Du.addDays(today, 1) &&
-              chipText === '明天' && btn.textContent.trim() === '今天';
-            if (!added) return false;
-            const row = Array.from(document.querySelectorAll('.row')).find((r) => r.textContent.includes('UI 回归：日期胶囊'));
-            if (!row) return false;
-            const rowChip = row.querySelector('.due-chip');
-            rowChip.click();
-            await new Promise((r) => setTimeout(r, 220));
-            document.querySelector('.due-quick button[data-offset="2"]').click();
-            await new Promise((r) => setTimeout(r, 480));
-            const st2 = await window.api.load();
-            const t2 = st2.tasks.find((t) => t.id === added.id);
-            const row2 = Array.from(document.querySelectorAll('.row')).find((r) => r.textContent.includes('UI 回归：日期胶囊'));
-            const chip2 = row2 && row2.querySelector('.due-chip');
-            return !!(created && t2 && t2.due === Du.addDays(today, 2) && chip2 && chip2.textContent.trim() === '后天');
-          })()`);
-          console.log('[uitest] due chips', dueOk);
-          const rect = await run("(() => { const r = document.getElementById('closeSettings').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height }; })()");
-          const hit = await run("(() => { const r = document.getElementById('closeSettings').getBoundingClientRect(); const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return el ? (el.id || el.className || el.tagName) : 'null'; })()");
-          const before = await run("document.getElementById('settings').className");
-          console.log('[uitest] rect', JSON.stringify(rect), 'hit=', hit, 'before=', before);
-          win.webContents.sendInputEvent({ type: 'mouseDown', x: Math.round(rect.x), y: Math.round(rect.y), button: 'left', clickCount: 1 });
-          win.webContents.sendInputEvent({ type: 'mouseUp', x: Math.round(rect.x), y: Math.round(rect.y), button: 'left', clickCount: 1 });
-          await sleep(700);
-          const after = await run("document.getElementById('settings').className");
-          console.log('[uitest] after=', after);
-          const sheetClosed = before.includes('open') && !after.includes('open');
-          // 勾选链路与撤回/导入：连点只归档一次、勾后立刻删除不归档、重绘不让已勾的行复活、
-          // 撤回保留截止日期（已过期则抬到今天）、导入原样带回日期与创建时间
-          const lock = await run(`(async () => {
-            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-            const T = window.__uitest;
-            const Du = window.TodoDates;
-            if (!T) return { hook: false };
-            const tomorrow = Du.addDays(Du.todayStr(), 1);
-            const add = async (text, offset) => {
-              if (offset != null) {
-                document.getElementById('btnDue').click();
-                await wait(200);
-                document.querySelector('.due-quick button[data-offset="' + offset + '"]').click();
-              }
-              const input = document.getElementById('input');
-              input.value = text;
-              input.dispatchEvent(new Event('input', { bubbles: true }));
-              document.getElementById('btnAdd').click();
-              await wait(80);
-              return T.state().tasks.find((x) => x.text === text);
-            };
-            const rowOf = (text) => Array.from(document.querySelectorAll('.row')).find((r) => r.textContent.includes(text));
-            const archRow = (text) => Array.from(document.querySelectorAll('.arch-row')).find((r) => r.textContent.includes(text));
-            const archCount = (id) => T.state().archived.filter((a) => a.id === id).length;
-            const has = (id) => T.state().tasks.some((x) => x.id === id);
-            // 1) 连点两下完成框
-            const a = await add('UI 回归：连点', 1);
-            rowOf('UI 回归：连点').querySelector('.check').click();
-            rowOf('UI 回归：连点').querySelector('.check').click();
-            await wait(900);
-            const dbl = archCount(a.id) === 1 && !has(a.id);
-            // 2) 勾选后立刻点同一行的 ×：算删除，不归档
-            const c = await add('UI 回归：勾后删除', 0);
-            const rowC = rowOf('UI 回归：勾后删除');
-            rowC.querySelector('.check').click();
-            rowC.querySelector('.del').click();
-            await wait(900);
-            const del = archCount(c.id) === 0 && !has(c.id);
-            // 3) 勾选一行后删掉另一行：重绘不能让已勾的行变回未勾选
-            const d = await add('UI 回归：勾选中的行', 0);
-            const e = await add('UI 回归：被删的邻居', 0);
-            rowOf('UI 回归：勾选中的行').querySelector('.check').click();
-            rowOf('UI 回归：被删的邻居').querySelector('.del').click();
-            const revived = !!rowOf('UI 回归：勾选中的行');
-            await wait(900);
-            const revive = !revived && archCount(d.id) === 1 && archCount(e.id) === 0;
-            // 4) 撤回：截止日期原样带回
-            document.getElementById('openArch').click();
-            archRow('UI 回归：连点').querySelector('button').click();
-            const back = T.state().tasks.find((x) => x.id === a.id);
-            const restore = !!back && back.due === tomorrow && archCount(a.id) === 0;
-            // 5) 导入：due / at 原样带回，重复导入不新增；已过期的归档撤回后抬到今天
-            const batch = {
-              tasks: [{ id: 'ui-imp-1', text: 'UI 回归：导入', p: 0, due: '2026-12-24', at: 123 }],
-              archived: [{ id: 'ui-imp-a1', text: 'UI 回归：导入归档', p: 1, due: '2026-01-10', doneAt: 456 }]
-            };
-            const first = T.applyImport(batch);
-            const again = T.applyImport(batch);
-            const it = T.state().tasks.find((x) => x.id === 'ui-imp-1');
-            const ia = T.state().archived.find((x) => x.id === 'ui-imp-a1');
-            const imp = first === 2 && again === 0 && !!it && it.due === '2026-12-24' && it.at === 123 &&
-              !!ia && ia.due === '2026-01-10' && ia.p === 1 && ia.doneAt === 456;
-            archRow('UI 回归：导入归档').querySelector('button').click();
-            const lifted = T.state().tasks.find((x) => x.id === 'ui-imp-a1');
-            const lift = !!lifted && lifted.due === Du.todayStr();
-            // 6) 双击改文字：回车保存、Esc 取消、!! 双向生效、编辑中途重绘不丢草稿
-            document.getElementById('closeArch').click();
-            const of = (id) => T.state().tasks.find((q) => q.id === id);
-            const at = (id) => T.state().tasks.findIndex((q) => q.id === id);
-            const edit = () => document.querySelector('.row-edit');
-            const dblOn = (text) => rowOf(text).querySelector('.row-text').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-            const key = (k) => edit().dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
-            const x = await add('UI 回归：待修改', 0);
-            dblOn('UI 回归：待修改');
-            const opened = !!edit() && edit().value === 'UI 回归：待修改';
-            edit().value = 'UI 回归：草稿';
-            T.rerender();
-            T.rerender();
-            const keptDraft = !!edit() && edit().value === 'UI 回归：草稿' && of(x.id).text === 'UI 回归：待修改';
-            key('Escape');
-            const cancelled = !edit() && of(x.id).text === 'UI 回归：待修改';
-            dblOn('UI 回归：待修改');
-            edit().value = 'UI 回归：已修改';
-            key('Enter');
-            // 页面持有焦点时，提交会让编辑框再收一次 blur：只能提交一次，行里只能有一份文字
-            const textCount = () => rowOf('UI 回归：已修改').querySelectorAll('.row-text').length;
-            const committed = !edit() && of(x.id).text === 'UI 回归：已修改' && textCount() === 1;
-            dblOn('UI 回归：已修改');
-            edit().value = 'UI 回归：已修改 !!';
-            key('Enter');
-            const marked = of(x.id).p === 1 && !!rowOf('UI 回归：已修改').querySelector('.em') && textCount() === 1;
-            dblOn('UI 回归：已修改');
-            const prefilled = !!edit() && edit().value === 'UI 回归：已修改 !!';
-            edit().value = 'UI 回归：已修改';
-            key('Enter');
-            const unmarked = of(x.id).p === 0 && !rowOf('UI 回归：已修改').querySelector('.em');
-            const editOk = opened && keptDraft && cancelled && committed && marked && prefilled && unmarked;
-            // 7) 删除可撤销：提示条上的「撤销」和 Ctrl+Z 都把它放回原位（id / 截止日期不变）
-            const u1 = await add('UI 回归：撤销一', 1);
-            const u2 = await add('UI 回归：撤销二', 0);
-            const i1 = at(u1.id);
-            const i2 = at(u2.id);
-            rowOf('UI 回归：撤销二').querySelector('.del').click();
-            const undoShown = at(u2.id) < 0 && !!document.querySelector('#toast button');
-            document.querySelector('#toast button').click();
-            const toastEl = document.getElementById('toast');
-            const restored = at(u2.id) === i2 && of(u2.id).due === u2.due && !toastEl.classList.contains('show');
-            rowOf('UI 回归：撤销一').querySelector('.del').click();
-            document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
-            const restoredByKeys = at(u1.id) === i1 && of(u1.id).due === u1.due;
-            const undoOk = undoShown && restored && restoredByKeys;
-            // 8) 跨零点：停在过去的默认日期回到今天（选过的未来日期不动），新任务不带昨天的日期
-            const yst = Du.addDays(Du.todayStr(), -1);
-            const dueBtn = document.getElementById('btnDue');
-            T.setComposerDue(yst);
-            T.fakeDay(yst);
-            const travelled = T.checkDay() === true && dueBtn.textContent.trim() === '今天';
-            T.setComposerDue(Du.addDays(Du.todayStr(), 2));
-            T.fakeDay(yst);
-            const keptFuture = T.checkDay() === true && dueBtn.textContent.trim() === '后天';
-            T.setComposerDue(yst);
-            T.fakeDay(yst);
-            const z = await add('UI 回归：跨零点', null);
-            const addHealed = !!z && z.due === Du.todayStr() && dueBtn.textContent.trim() === '今天';
-            // 窗口聚焦 / 重新可见这两个入口也会触发检查
-            T.setComposerDue(yst);
-            T.fakeDay(yst);
-            window.dispatchEvent(new Event('focus'));
-            const onFocus = dueBtn.textContent.trim() === '今天';
-            T.setComposerDue(yst);
-            T.fakeDay(yst);
-            document.dispatchEvent(new Event('visibilitychange'));
-            const onVisible = dueBtn.textContent.trim() === '今天';
-            const dayOk = travelled && keptFuture && addHealed && onFocus && onVisible;
-            return { hook: true, dbl, del, revive, restore, imp, lift, editOk, undoOk, dayOk, focused: document.hasFocus() };
-          })()`);
-          console.log('[uitest] finish lock / restore / import', JSON.stringify(lock));
-          const lockOk = !!(lock && lock.hook && lock.dbl && lock.del && lock.revive && lock.restore && lock.imp &&
-            lock.lift && lock.editOk && lock.undoOk && lock.dayOk);
-          // 落盘失败 → 提示条 + 设置页「数据」留一行；写成功后撤掉
-          clearTimeout(writeTimer);
-          writeTimer = null;
-          writeFails = 0;
-          writeNotified = false;
-          writeDirty = true;
-          fs.mkdirSync(STORE_FILE + '.tmp');
-          const w1 = writeStoreNow();
-          clearTimeout(writeTimer);
-          writeTimer = null;
-          const w2 = writeStoreNow();
-          clearTimeout(writeTimer);
-          writeTimer = null;
-          await sleep(150);
-          const warnShown = JSON.parse(await run("JSON.stringify({ toast: document.getElementById('toast').textContent, warn: document.getElementById('dataWarn').hidden ? '' : document.getElementById('dataWarn').textContent })"));
-          fs.rmdirSync(STORE_FILE + '.tmp');
-          writeStoreNow();
-          await sleep(150);
-          const warnCleared = await run("document.getElementById('dataWarn').hidden ? 'hidden' : document.getElementById('dataWarn').textContent");
-          const toastAfter = await run("document.getElementById('toast').textContent");
-          console.log('[uitest] write-state notice', JSON.stringify({ w1, w2, warnShown, warnCleared, toastAfter }));
-          const writeOk = w1 === false && w2 === false && /保存失败/.test(warnShown.toast) && /重试/.test(warnShown.warn) &&
-            warnCleared === 'hidden' && toastAfter === '数据已保存';
-          const cursorOk = cursor.length === 2 && cursor.every((c) => c === 'pointer');
-          console.log(sheetClosed && cursorOk && hotkeyOk && autostartOk && motionOk && enterOk && dueOk && lockOk && writeOk ? 'UITEST_PASS' : 'UITEST_FAIL');
-        } catch (err) {
-          console.error('[uitest]', err);
-        }
-        isQuitting = true;
-        app.quit();
-      }, 1500);
-    });
-  }
-
-  // 开发辅助：截图时抓桌面合成窗口（STICKY_DESK=输出 png）
-  if (process.env.STICKY_DESK) {
-    const deskOut = process.env.STICKY_DESK;
-    win.webContents.once('did-finish-load', () => {
-      setTimeout(async () => {
-        try {
-          try { win.show(); win.focus(); } catch (e) { /* ignore */ }
-          await new Promise((r) => setTimeout(r, 350));
-          const b = win.getBounds();
-          const d = screen.getDisplayMatching(b);
-          const scale = d.scaleFactor;
-          const sources = await desktopCapturer.getSources({
-            types: ['screen'],
-            thumbnailSize: {
-              width: Math.round(d.size.width * scale),
-              height: Math.round(d.size.height * scale)
-            }
-          });
-          const src = sources.find((s) => String(s.display_id) === String(d.id)) || sources[0];
-          const pad = 40;
-          const thumb = src.thumbnail;
-          const size = thumb.getSize();
-          const x = Math.max(0, Math.round((b.x - d.bounds.x) * scale) - pad);
-          const y = Math.max(0, Math.round((b.y - d.bounds.y) * scale) - pad);
-          const w = Math.min(Math.round(b.width * scale) + pad * 2, size.width - x);
-          const h = Math.min(Math.round(b.height * scale) + pad * 2, size.height - y);
-          const img = thumb.crop({ x, y, width: w, height: h });
-          fs.writeFileSync(deskOut, img.toPNG());
-          try {
-            const info = await win.webContents.executeJavaScript(
-              `(() => { const f = document.querySelector('.floater'); const cs = getComputedStyle(f);` +
-              `return JSON.stringify({ bg: cs.backgroundImage, ga: getComputedStyle(document.documentElement).getPropertyValue('--ga').trim(),` +
-              ` bf: cs.backdropFilter, native: !!(document.querySelector('#floater') && document.body.className) }); })()`
-            );
-            console.log('CSSINFO ' + info);
-          } catch (e) { console.warn('[cssinfo]', e && e.message); }
-          console.log('DESK_OK ' + JSON.stringify(b));
-        } catch (err) {
-          console.error('[desk]', err);
-        }
-        flushWrite();
-        isQuitting = true;
-        app.quit();
-      }, 2500);
-    });
-  }
+  // 开发自检钩子（SMOKE / SELFTEST / UITEST / SHOT 等）：只在带环境变量时才装，见 dev/hooks.js
+  if (DEV_HOOKS) require('./dev/hooks').install(devContext());
 
   // 用户拖动（原生）后记录位置
   win.on('moved', () => {
@@ -1888,6 +1260,19 @@ ipcMain.handle('app:reveal-data', () => { ensureDir(); shell.openPath(APP_DIR); 
 ipcMain.handle('app:set-autostart', (e, enabled) => applyAutostart(!!enabled));
 
 /* ---------------- 生命周期 ---------------- */
+/* 开发自检钩子要用的内部句柄，见 dev/hooks.js；只有这些钩子装上时才会被调用 */
+function devContext() {
+  return {
+    win, store, APP_DIR, STORE_FILE, EXPANDED,
+    readStore, writeStoreNow, test: testHandles,
+    normalizeList, sanitizeList, rememberedDialogDir, exportDefaultPath,
+    applyHotkey, registerAccel, applyAutostart, autostartInfo,
+    shouldNotifyAllDone, clampNumber, zetaFromBounce,
+    setCollapsed, setMode, autoStarted,
+    quit: quitNow, flush: flushWrite
+  };
+}
+
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
@@ -1924,21 +1309,8 @@ if (!gotLock) {
     }
     createTray();
 
-    // 开发辅助：STICKY_AUTOTEST=1（仅打包后）→ 写一次登录项、读回、再撤销，验证注册链路
-    if (process.env.STICKY_AUTOTEST === '1' && app.isPackaged) {
-      setTimeout(() => {
-        const on = applyAutostart(true);
-        const readOn = autostartInfo().enabled;
-        const off = applyAutostart(false);
-        const readOff = autostartInfo().enabled;
-        console.log('AUTOTEST on=' + JSON.stringify(on), 'read=' + readOn, 'off=' + JSON.stringify(off), 'read2=' + readOff, 'autoStarted=' + autoStarted);
-        console.log(on.ok && readOn && off.ok && !readOff ? 'AUTOTEST_PASS' : 'AUTOTEST_FAIL');
-        flushWrite();
-        isQuitting = true;
-        app.quit();
-      }, 1800);
-    }
-
+    // 仅打包后的自检：写一次登录项、读回、撤销
+    if (process.env.STICKY_AUTOTEST === '1' && app.isPackaged) require('./dev/hooks').autotest(devContext());
     // 用户配置的热键优先；被占用则退到 Control+Alt+Space
     applyHotkey(store.settings.hotkey || FALLBACK_HOTKEY, { fallback: true });
   });

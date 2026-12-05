@@ -26,6 +26,7 @@
       "shared/**/*",
       "renderer/**/*",
       "assets/**/*",
+      "dev/**/*",
       "package.json"
     ],
     "win": {

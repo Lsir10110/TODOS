@@ -136,6 +136,7 @@ app/
 ├─ renderer/     index.html + style.css + app.js
 ├─ shared/       dates.js（主进程与渲染层共用的日期工具）
 ├─ scripts/      dist.js 打包、make-icons.js 图标
+├─ dev/          hooks.js：开发自检钩子（下表的 SMOKE / SELFTEST / UITEST / SHOT 等）
 ├─ assets/       icon.png / icon.ico / tray-16/32.png
 └─ package.json
 ```
@@ -188,6 +189,10 @@ app/
 代价：动画那 300–460ms 里，窗口里暂时空出来的透明区域会挡住桌面点击（已知取舍）。
 
 ## 开发辅助开关
+
+下表除 `STICKY_DATA_DIR` 外都实现在 `dev/hooks.js`：主进程启动时发现带了其中任一变量才把它装上，平时不参与运行。
+这个文件刻意留在安装包里（`package.json` 的 `files` 含 `dev/`），打包后的程序也能跑同一套回归。
+`STICKY_SHOT`、`STICKY_MOTIONSTRIP`、`STICKY_DESK` 需要用截图演示数据（`shots/demo/tasks.json` 放进 `STICKY_DATA_DIR`），空清单截不出日期胶囊。
 
 | 变量 | 作用 |
 | --- | --- |
