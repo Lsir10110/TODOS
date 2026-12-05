@@ -18,7 +18,7 @@ const PERF = process.env.STICKY_PERF === '1';
 module.exports.install = function install(ctx) {
   const {
     win, store, APP_DIR, STORE_FILE, EXPANDED,
-    readStore, writeStoreNow, test, normalizeList, sanitizeList,
+    readStore, writeStoreNow, test, normalizeList, sanitizeList, readImportFile, IMPORT_MAX_BYTES,
     rememberedDialogDir, exportDefaultPath,
     applyHotkey, registerAccel, applyAutostart, shouldNotifyAllDone,
     clampNumber, zetaFromBounce, setCollapsed, setMode
@@ -357,6 +357,25 @@ module.exports.install = function install(ctx) {
           const opened = await run("window.open('about:blank') === null");
           await sleep(400);
           check('nav-guard', opened === true && win.webContents.getURL() === urlBefore, urlBefore);
+          // 导入文件校验：太大 / 来自更高版本被拒并说明原因；带 BOM、没写版本号的旧文件照常能导
+          const impFile = path.join(APP_DIR, 'import-probe.json');
+          const probeImport = (content) => {
+            fs.writeFileSync(impFile, content);
+            return readImportFile(impFile);
+          };
+          fs.writeFileSync(impFile, '{}');
+          fs.truncateSync(impFile, IMPORT_MAX_BYTES + 1);
+          const big = readImportFile(impFile);
+          const newer = probeImport('{"version":99,"tasks":[{"id":"n1","text":"未来"}]}');
+          const bom = probeImport('\ufeff{"version":2,"tasks":[{"id":"b1","text":"带 BOM","due":"2026-12-24"}]}');
+          const v1 = probeImport('[{"id":"o1","text":"纯数组"}]');
+          const broken = probeImport('{"version":2,"tasks":[{"id":"x"');
+          fs.unlinkSync(impFile);
+          check('import-cap-size', big.ok === false && /8 MB/.test(big.error), big.error);
+          check('import-cap-version', newer.ok === false && /v99/.test(newer.error) && /升级/.test(newer.error), newer.error);
+          check('import-compatible', bom.ok === true && bom.tasks[0].due === '2026-12-24' &&
+            v1.ok === true && v1.tasks.length === 1 && v1.tasks[0].due === todayForTest);
+          check('import-broken', broken.ok === false && /不是有效的清单文件/.test(broken.error), broken.error);
         } catch (err) {
           check('exception', false, err && err.message);
         }

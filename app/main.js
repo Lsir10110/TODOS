@@ -1064,6 +1064,39 @@ ipc.handle('list:export', async () => {
   }
 });
 
+/* 导入文件上限：一条任务（200 字中文 + 字段）约 700 字节，8 MB 够放一万多条，再多就不是清单了 */
+const IMPORT_MAX_BYTES = 8 * 1024 * 1024;
+
+/* 读并校验导入文件。先看大小再读（选错了大文件不至于整个读进内存），再看版本
+   （比当前程序新的不导：降级导入会丢掉它不认识的字段），最后清洗成任务 */
+function readImportFile(file) {
+  let raw;
+  try {
+    if (fs.statSync(file).size > IMPORT_MAX_BYTES) {
+      return { ok: false, error: '文件超过 ' + (IMPORT_MAX_BYTES / 1024 / 1024) + ' MB，不是一份清单文件' };
+    }
+    raw = fs.readFileSync(file, 'utf8');
+  } catch (e) {
+    return { ok: false, error: '文件读不出来：' + String((e && e.message) || e) };
+  }
+  let data;
+  try {
+    data = JSON.parse(raw.replace(/^\uFEFF/, ''));   // 记事本等编辑器会在文件头留 BOM
+  } catch (e) {
+    // 解析器的英文报错对用户没用，提示条也放不下
+    return { ok: false, error: '不是有效的清单文件：内容不是合法的 JSON' };
+  }
+  const v = Number(data && data.version);
+  if (Number.isFinite(v) && v > STORE_VERSION) {
+    return { ok: false, error: '文件来自更新的版本（v' + v + '），请先把便签 TODO 升级到最新版本再导入' };
+  }
+  const { tasks, archived } = sanitizeList(data);
+  if (!tasks.length && !archived.length) {
+    return { ok: false, error: '文件里没有可识别的任务' };
+  }
+  return { ok: true, tasks, archived, path: file };
+}
+
 ipc.handle('list:import', async () => {
   try {
     const r = await dialog.showOpenDialog(win, {
@@ -1074,15 +1107,9 @@ ipc.handle('list:import', async () => {
     });
     if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true };
     rememberDialogDir(r.filePaths[0]);
-    const raw = fs.readFileSync(r.filePaths[0], 'utf8');
-    const data = JSON.parse(raw);
-    const { tasks, archived } = sanitizeList(data);
-    if (!tasks.length && !archived.length) {
-      return { ok: false, error: '文件里没有可识别的任务' };
-    }
-    return { ok: true, tasks, archived, path: r.filePaths[0] };
+    return readImportFile(r.filePaths[0]);
   } catch (e) {
-    return { ok: false, error: '不是有效的清单文件：' + String((e && e.message) || e) };
+    return { ok: false, error: '导入失败：' + String((e && e.message) || e) };
   }
 });
 
@@ -1264,6 +1291,7 @@ function devContext() {
     win, store, APP_DIR, STORE_FILE, EXPANDED,
     readStore, writeStoreNow, test: testHandles,
     normalizeList, sanitizeList, rememberedDialogDir, exportDefaultPath,
+    readImportFile, IMPORT_MAX_BYTES,
     applyHotkey, registerAccel, applyAutostart, autostartInfo,
     shouldNotifyAllDone, clampNumber, zetaFromBounce,
     setCollapsed, setMode, autoStarted, toggleWindow,
