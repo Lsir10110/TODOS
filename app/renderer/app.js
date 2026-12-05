@@ -193,13 +193,32 @@
   }
 
   let toastTimer = null;
-  function toast(msg, ms) {
+  /* action 可选：{ label, fn }。带按钮的提示条可以点（删除后的「撤销」） */
+  function toast(msg, ms, action) {
     const el = $('#toast');
     if (!el) return;
-    el.textContent = msg;
+    el.textContent = '';
+    const span = document.createElement('span');
+    span.textContent = msg;
+    el.appendChild(span);
+    el.classList.toggle('has-action', !!action);
+    if (action) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = action.label;
+      btn.addEventListener('click', action.fn);
+      el.appendChild(btn);
+    }
     el.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.remove('show'), ms || 1600);
+  }
+
+  function hideToast() {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+    const el = $('#toast');
+    if (el) el.classList.remove('show');
   }
 
   /* 数据异常（损坏 / 读不了 / 来自更高版本）：启动时 toast 一次，
@@ -443,11 +462,12 @@
   }
 
   // 仅供 STICKY_UITEST 驱动内部逻辑（主进程只在带该环境变量时附加 ?uitest=1）
-  if (QUERY.has('uitest')) window.__uitest = { state: () => S, applyImport };
+  if (QUERY.has('uitest')) window.__uitest = { state: () => S, applyImport, rerender: () => render() };
 
   function setCollapsed(next) {
     if (view.collapsed === next) return;
-    if (next) closeDuePop();
+    // 收起后窗口只有一条药丸那么大，提示条会盖在上面挡点击
+    if (next) { closeDuePop(); hideToast(); }
     if (MOTION2 && api && api.motion2Begin) {
       if (next) m2Collapse();
       else m2Expand();
@@ -658,9 +678,8 @@
     setTimeout(() => {
       row.classList.add('vanish');       // 300ms：行塌缩
       setTimeout(() => {                 // 600ms：归档 + 重排
-        finishing.delete(id);
-        // 这期间被删掉了（先勾后删）就不归档；行早已不在列表里，也不用重绘
-        if (!S.tasks.some((x) => x.id === id)) return;
+        // 这期间被删掉了（先勾后删）：删除时已经取消登记，这里就不归档
+        if (!finishing.delete(id)) return;
         S.tasks = S.tasks.filter((x) => x.id !== id);
         S.archived.push(toArchived(t));
         persist();
@@ -698,6 +717,117 @@
     });
   }
 
+  /* ---------------- 删除撤销 ---------------- */
+  /* 删除立即生效、不进归档，但留 5 秒可以撤销：提示条上的「撤销」或 Ctrl+Z。
+     只记最后一次删除，连着删几条时撤销的是最后那条。 */
+  const UNDO_MS = 5000;
+  let undoDeleted = null;      // { task, index }
+  let undoTimer = null;
+
+  function removeTask(t) {
+    const index = S.tasks.indexOf(t);
+    if (index < 0) return;
+    finishing.delete(t.id);    // 勾选动画还没走完就删了：取消这次归档
+    S.tasks.splice(index, 1);
+    persist();
+    render();
+    undoDeleted = { task: t, index };
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(() => { undoDeleted = null; }, UNDO_MS);
+    const brief = t.text.length > 14 ? t.text.slice(0, 14) + '…' : t.text;
+    toast(`已删除「${brief}」`, UNDO_MS, { label: '撤销', fn: undoRemove });
+  }
+
+  function undoRemove() {
+    const item = undoDeleted;
+    undoDeleted = null;
+    if (!item) return;
+    clearTimeout(undoTimer);
+    // 原位置还在就放回去；列表已经变短就放到末尾
+    S.tasks.splice(Math.min(item.index, S.tasks.length), 0, item.task);
+    hideToast();
+    persist();
+    render();
+  }
+
+  /* ---------------- 行内编辑 ---------------- */
+  /* 双击任务文字进入编辑；回车 / 点别处保存，Esc 取消。
+     结尾的 !! 与输入框是同一套语法：编辑框里带出来，删掉就是取消「重要」。 */
+  let editState = null;      // { id, draft }：正在编辑的任务，重绘时据此恢复编辑框
+
+  function startEdit(t, body, draft) {
+    const input = document.createElement('input');
+    input.className = 'row-edit';
+    input.maxLength = 200;
+    input.value = draft != null ? draft : t.text + (t.p ? ' !!' : '');
+    body.textContent = '';
+    body.appendChild(input);
+    editState = { id: t.id, input, draft: () => input.value };
+    input.focus();
+    if (draft == null) input.select();
+
+    const close = (save) => {
+      // 重绘后同一任务换了个新编辑框，旧框迟到的 blur 不该动现在的编辑状态
+      if (editState && editState.input !== input) return;
+      editState = null;
+      let changed = false;
+      if (save) {
+        let v = input.value.trim();
+        let p = 0;
+        if (/!!\s*$/.test(v)) {
+          p = 1;
+          v = v.replace(/!!\s*$/, '').trim();
+        }
+        if (v && (v !== t.text || p !== (t.p ? 1 : 0))) {   // 清空文字视为放弃修改
+          t.text = v;
+          t.p = p;
+          changed = true;
+        }
+      }
+      // 只更新这一行，不重建列表：否则点向别处的那一下会被吞掉
+      fillRowBody(body, t);
+      if (changed) {
+        persist();
+        document.body.classList.toggle('urgent', S.tasks.some((x) => x.p && !finishing.has(x.id)));
+      }
+    };
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();     // 不触发全局快捷键（n 聚焦、Esc 收起）
+      if (e.isComposing) return;
+      if (e.key === 'Enter') { e.preventDefault(); close(true); }
+      if (e.key === 'Escape') { e.preventDefault(); close(false); }
+    });
+    input.addEventListener('blur', () => close(true));
+  }
+
+  function fillRowBody(body, t) {
+    body.textContent = '';
+    const txt = document.createElement('div');
+    txt.className = 'row-text';
+    txt.title = '双击修改文字';
+    txt.textContent = t.text;
+    if (t.p) {
+      const em = document.createElement('span');
+      em.className = 'em';
+      em.textContent = '重要';
+      txt.appendChild(em);
+    }
+    txt.addEventListener('dblclick', (e) => { e.stopPropagation(); startEdit(t, body); });
+
+    // 默认标签「今天」不重复展示，只在有自定义标签时给一行元信息
+    if (t.tag && t.tag !== '今天') {
+      const meta = document.createElement('div');
+      meta.className = 'row-meta';
+      const tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = t.tag;
+      meta.appendChild(tag);
+      body.append(txt, meta);
+    } else {
+      body.append(txt);
+    }
+  }
+
   function render() {
     const pending = S.tasks.filter((t) => !finishing.has(t.id));
     const done = S.archived.length;
@@ -727,40 +857,15 @@
 
         const body = document.createElement('div');
         body.className = 'row-body';
-
-        const txt = document.createElement('div');
-        txt.className = 'row-text';
-        txt.textContent = t.text;
-        if (t.p) {
-          const em = document.createElement('span');
-          em.className = 'em';
-          em.textContent = '重要';
-          txt.appendChild(em);
-        }
-
-        // 默认标签「今天」不重复展示，只在有自定义标签时给一行元信息
-        if (t.tag && t.tag !== '今天') {
-          const meta = document.createElement('div');
-          meta.className = 'row-meta';
-          const tag = document.createElement('span');
-          tag.className = 'tag';
-          tag.textContent = t.tag;
-          meta.appendChild(tag);
-          body.append(txt, meta);
-        } else {
-          body.append(txt);
-        }
+        fillRowBody(body, t);
+        // 重绘时正在编辑的这一行保持编辑状态，草稿不丢
+        if (editState && editState.id === t.id) startEdit(t, body, editState.draft());
 
         const del = document.createElement('button');
         del.className = 'del';
         del.title = '删除';
         del.textContent = '×';
-        del.addEventListener('click', (e) => {
-          e.stopPropagation();
-          S.tasks = S.tasks.filter((x) => x.id !== t.id);
-          persist();
-          render();
-        });
+        del.addEventListener('click', (e) => { e.stopPropagation(); removeTask(t); });
 
         const due = document.createElement('button');
         due.type = 'button';
@@ -1082,6 +1187,11 @@
         return;
       }
       if (inField) return;
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) {
+        e.preventDefault();
+        undoRemove();
+        return;
+      }
       if (e.key === 'n' || e.key === 'N') {
         e.preventDefault();
         if (view.collapsed) {
@@ -1145,7 +1255,7 @@
       setRailSide(view.railSide);
       document.body.classList.toggle('is-collapsed', !!view.collapsed);
       if (view.collapsed !== wasCollapsed) {
-        if (view.collapsed) closeSheets();
+        if (view.collapsed) { closeSheets(); hideToast(); }
         if (!view.collapsed) document.body.classList.remove('peeking');
       }
       reflectSettings();

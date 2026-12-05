@@ -1160,10 +1160,55 @@ function createWindow() {
             archRow('UI 回归：导入归档').querySelector('button').click();
             const lifted = T.state().tasks.find((x) => x.id === 'ui-imp-a1');
             const lift = !!lifted && lifted.due === Du.todayStr();
-            return { hook: true, dbl, del, revive, restore, imp, lift };
+            // 6) 双击改文字：回车保存、Esc 取消、!! 双向生效、编辑中途重绘不丢草稿
+            document.getElementById('closeArch').click();
+            const of = (id) => T.state().tasks.find((q) => q.id === id);
+            const at = (id) => T.state().tasks.findIndex((q) => q.id === id);
+            const edit = () => document.querySelector('.row-edit');
+            const dblOn = (text) => rowOf(text).querySelector('.row-text').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+            const key = (k) => edit().dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+            const x = await add('UI 回归：待修改', 0);
+            dblOn('UI 回归：待修改');
+            const opened = !!edit() && edit().value === 'UI 回归：待修改';
+            edit().value = 'UI 回归：草稿';
+            T.rerender();
+            T.rerender();
+            const keptDraft = !!edit() && edit().value === 'UI 回归：草稿' && of(x.id).text === 'UI 回归：待修改';
+            key('Escape');
+            const cancelled = !edit() && of(x.id).text === 'UI 回归：待修改';
+            dblOn('UI 回归：待修改');
+            edit().value = 'UI 回归：已修改';
+            key('Enter');
+            const committed = !edit() && of(x.id).text === 'UI 回归：已修改';
+            dblOn('UI 回归：已修改');
+            edit().value = 'UI 回归：已修改 !!';
+            key('Enter');
+            const marked = of(x.id).p === 1 && !!rowOf('UI 回归：已修改').querySelector('.em');
+            dblOn('UI 回归：已修改');
+            const prefilled = !!edit() && edit().value === 'UI 回归：已修改 !!';
+            edit().value = 'UI 回归：已修改';
+            key('Enter');
+            const unmarked = of(x.id).p === 0 && !rowOf('UI 回归：已修改').querySelector('.em');
+            const editOk = opened && keptDraft && cancelled && committed && marked && prefilled && unmarked;
+            // 7) 删除可撤销：提示条上的「撤销」和 Ctrl+Z 都把它放回原位（id / 截止日期不变）
+            const u1 = await add('UI 回归：撤销一', 1);
+            const u2 = await add('UI 回归：撤销二', 0);
+            const i1 = at(u1.id);
+            const i2 = at(u2.id);
+            rowOf('UI 回归：撤销二').querySelector('.del').click();
+            const undoShown = at(u2.id) < 0 && !!document.querySelector('#toast button');
+            document.querySelector('#toast button').click();
+            const toastEl = document.getElementById('toast');
+            const restored = at(u2.id) === i2 && of(u2.id).due === u2.due && !toastEl.classList.contains('show');
+            rowOf('UI 回归：撤销一').querySelector('.del').click();
+            document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+            const restoredByKeys = at(u1.id) === i1 && of(u1.id).due === u1.due;
+            const undoOk = undoShown && restored && restoredByKeys;
+            return { hook: true, dbl, del, revive, restore, imp, lift, editOk, undoOk };
           })()`);
           console.log('[uitest] finish lock / restore / import', JSON.stringify(lock));
-          const lockOk = !!(lock && lock.hook && lock.dbl && lock.del && lock.revive && lock.restore && lock.imp && lock.lift);
+          const lockOk = !!(lock && lock.hook && lock.dbl && lock.del && lock.revive && lock.restore && lock.imp &&
+            lock.lift && lock.editOk && lock.undoOk);
           const cursorOk = cursor.length === 2 && cursor.every((c) => c === 'pointer');
           console.log(sheetClosed && cursorOk && hotkeyOk && autostartOk && motionOk && enterOk && dueOk && lockOk ? 'UITEST_PASS' : 'UITEST_FAIL');
         } catch (err) {

@@ -169,6 +169,16 @@ header{
   color:#c2703f;font-size:10.5px;border:1px solid rgba(194,112,63,.3);border-radius:4px;
   padding:0 4px;margin-left:5px;vertical-align:1px;white-space:nowrap;
 }
+
+/* 行内编辑：双击任务文字进入。字体、行高与 .row-text 一致，行高不跳 */
+.row-edit{
+  display:block;width:100%;font:inherit;font-size:13px;line-height:1.42;color:var(--ink);
+  border:none;outline:none;border-radius:6px;padding:0 5px;margin:0 -5px;
+  background:rgba(255,255,255,.86);
+  box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 35%,transparent),
+             0 0 0 3px color-mix(in srgb,var(--accent) 10%,transparent);
+  user-select:text;-webkit-user-select:text;
+}
 .row-meta{display:flex;gap:6px;align-items:center;margin-top:3px;font-size:10px;color:var(--ink-3)}
 .tag{padding:1.5px 6px;border-radius:5px;background:rgba(255,255,255,.6);border:1px solid rgba(255,255,255,.8)}
 
@@ -588,6 +598,17 @@ kbd{
   max-width:calc(100% - 40px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 .toast.show{opacity:1;transform:translate(-50%,0)}
+/* 带动作的提示条（删除后的「撤销」）：可以点，文字再长按钮也不被截断。
+   要停留好几秒又会拦点击，所以不盖在底部的输入区上，挪到归档条那一行 */
+.toast.has-action{display:flex;align-items:center;gap:10px;bottom:78px}
+.toast.has-action span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.toast.has-action.show{pointer-events:auto}
+.toast button{
+  flex:none;border:none;border-radius:6px;padding:2px 9px;cursor:pointer;
+  font:inherit;font-size:11px;font-weight:600;color:#fff;background:rgba(255,255,255,.16);
+  transition:background .16s ease;
+}
+.toast button:hover{background:rgba(255,255,255,.28)}
 
 /* ---------------- 无障碍 / 回退 ---------------- */
 button:focus-visible,a:focus-visible,input:focus-visible,[tabindex]:focus-visible{
