@@ -1,6 +1,6 @@
 # 待办截止日期与逾期管理 · 设计方案与推进计划
 
-- 状态：**M0–M2 与 P0–P2 已完成**（2026-12-05），P3 主题令牌、深色主题与 CI/lint 已完成，P3 的归档懒渲染待做，M3 起待开发
+- 状态：**M0–M2 与 P0–P3 已完成**（2026-12-05），M3 起待开发
 - 对应版本：v0.3.0（计划）
 - 原则：只围绕"待办清单"做完善，不引入项目、标签体系、重复任务、日历视图等新概念
 - 决策记录：2026-11-29 用户确认"按推荐即可"，§10 的 Q1–Q7 全部采用推荐方案；M0 完成
@@ -11,6 +11,7 @@
 - 主题令牌（2026-12-05，P3-1，已完成）：把样式表里约 90 处硬编码白 / 墨 / 语义色收敛为 `--*-rgb` 通道与语义令牌（表面、高光、阴影、警告、危险、面板渐变等），浅色主题渲染值保持不变；三处 SVG 进度环轨道改走 CSS。深色主题下一步只需覆盖令牌，不改组件规则
 - 深色主题（2026-12-05，P3-2，已完成）：设置新增「外观」三选一（跟随系统 / 浅色 / 深色，默认跟随系统），主进程用 `nativeTheme.themeSource` 同步原生菜单与 `prefers-color-scheme`；`html[data-appearance="dark"]` 只覆盖 P3-1 的令牌，组件规则不动。首帧由主进程把有效外观放进 `?appearance=`，`theme-boot.js` 在样式表前先挂 `data-appearance`，深色启动不闪白。SELFTEST 48 项，UITEST 覆盖三张外观卡的 `data-appearance`、`aria-checked`、roving tabindex 与落盘
 - CI / lint（2026-12-05，P3-3，已完成）：ESLint 10 flat config（Node 与浏览器两套 globals），`npm run lint`；GitHub Actions 在 push / PR 时用 Node 24 跑 `npm ci --ignore-scripts`、lint 与 21 项单测。顺带清掉 `main.js` 未使用的 `desktopCapturer` 导入
+- 归档懒渲染（2026-12-05，P3-4，已完成）：归档面板关闭时 `renderNow` 不再重建列表；打开时同步出前 50 条，其余按 `requestAnimationFrame` 分批追加，关闭或重排时取消未完成批次。UITEST 增加 `archLazy` 检查（打开前无归档行、打开后立即可点）
 
 ---
 
