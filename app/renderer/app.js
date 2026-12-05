@@ -1303,6 +1303,7 @@
       render();
       booted = true;
       if (data.notice) showNotice(data.notice);
+      else if (data.recovered) toast('界面刚才出错了，已自动恢复');
     } catch (err) {
       console.error(err);
       toast('数据读取失败，已用空白列表启动');

@@ -15,10 +15,11 @@
 
 const {
   app, BrowserWindow, ipcMain, Tray, Menu, globalShortcut, Notification,
-  nativeImage, screen, shell, desktopCapturer, dialog
+  nativeImage, screen, shell, desktopCapturer, dialog, session
 } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const url = require('url');
 const TodoDates = require('./shared/dates');
 
 const STORE_VERSION = 2;
@@ -111,6 +112,10 @@ let writeNotified = false;   // 已经告诉过渲染层"保存失败"，成功�
 let writeLastError = '';     // 最近一次写失败的原因，退出拦截时给用户看
 let abandonWrites = false;   // 退出时用户选了「仍要退出」：放弃没写进去的改动
 let sessionEnding = false;   // 系统正在关机 / 注销，不要弹对话框拖住关机
+const CRASH_WINDOW_MS = 60000;
+const CRASH_RELOAD_LIMIT = 3;  // 一分钟内最多自动重载这么多次
+const crashTimes = [];         // 渲染进程崩溃的时间戳（不含退出时的正常结束）
+let rendererGone = false;    // 崩得太频繁、不再自动重载：窗口已藏起，下一次唤出时再试一次
 let animTimer = null;
 let dragState = null;
 let railDragging = false;
@@ -457,7 +462,7 @@ function railShellInExpanded() {
 const PERF = process.env.STICKY_PERF === '1';
 /* 开发自检钩子的总开关：带了其中任一环境变量，才把 dev/hooks.js 装上 */
 const DEV_HOOKS = Object.keys(process.env).some((k) =>
-  /^STICKY_(SMOKE|SHOT|MOTIONTEST|MOTIONSTRIP|SELFTEST|UITEST|DESK)$/.test(k));
+  /^STICKY_(SMOKE|SHOT|MOTIONTEST|MOTIONSTRIP|SELFTEST|UITEST|DESK|CRASHTEST)$/.test(k));
 
 function perfStats(list) {
   if (!list.length) return { n: 0, p50: 0, p95: 0, max: 0 };
@@ -709,10 +714,10 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,            // 渲染进程拿不到 Node，preload 只能用 electron 的 ipcRenderer / contextBridge
       spellcheck: false
     }
   });
-
 
   if (store.settings.alwaysOnTop) {
     try { win.setAlwaysOnTop(true, 'floating'); } catch (e) { /* ignore */ }
@@ -720,6 +725,15 @@ function createWindow() {
 
   // 玻璃只走 CSS：透明窗 + 半透明白卡（圆角完全由页面控制）。
   // 原生亚克力已移除：Windows 下材质铺满矩形、不跟随 CSS 圆角，会露出直角色块。
+
+  // 页面只有这一个、内容全部在本地：不开新窗口、不导航去别处、不嵌 webview，也不向系统申请任何权限
+  const APP_URL = url.pathToFileURL(path.join(__dirname, 'renderer', 'index.html')).href;
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e, target) => {
+    if (String(target).split(/[?#]/)[0] !== APP_URL) e.preventDefault();
+  });
+  win.webContents.on('will-attach-webview', (e) => e.preventDefault());
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
 
   // 渲染层写错的报错要能看到
   win.webContents.on('console-message', (...args) => {
@@ -750,6 +764,27 @@ function createWindow() {
   win.once('ready-to-show', () => {
     if (!autoStarted) win.show();  // 开机自启：静默进托盘，不抢焦点
     sendState();
+  });
+
+  /* 渲染进程崩了（多半是显卡驱动或 Chromium 自身）：数据都在主进程，重载页面就回来了。
+     窗口藏着时也照常重载；一分钟内崩得太频繁就不再自动重载，把窗口藏起来，免得无限闪 */
+  win.webContents.on('render-process-gone', (_e, details) => {
+    const expected = details.reason === 'clean-exit' || isQuitting || sessionEnding;
+    console.error('[renderer] gone reason=' + details.reason + ' exitCode=' + details.exitCode +
+      (expected ? ' (quitting)' : ''));
+    if (expected || !win || win.isDestroyed()) return;
+    const now = Date.now();
+    crashTimes.push(now);
+    while (now - crashTimes[0] >= CRASH_WINDOW_MS) crashTimes.shift();
+    if (crashTimes.length > CRASH_RELOAD_LIMIT) {
+      // 崩个不停就不自动重载了。渲染进程没了，窗口只剩一块看不见却挡点击的透明区域，先藏起来；
+      // 之后每次从托盘 / 热键唤出再给一次机会，见 ensureRenderer()
+      console.error('[renderer] crashed too often, hiding the window');
+      rendererGone = true;
+      if (win.isVisible()) win.hide();
+      return;
+    }
+    win.webContents.reload();
   });
 
   // 开发自检钩子（SMOKE / SELFTEST / UITEST / SHOT 等）：只在带环境变量时才装，见 dev/hooks.js
@@ -885,7 +920,8 @@ function buildTrayMenu() {
     {
       label: '设置…',
       click: () => {
-        if (!win) return;
+        if (!win || win.isDestroyed()) return;
+        ensureRenderer();
         win.show();
         win.webContents.send('app:open-settings');
       }
@@ -912,25 +948,67 @@ function refreshTrayMenu() {
 }
 
 /* ---------------- 显隐 ---------------- */
+/* 渲染进程崩了又被停手：唤出窗口前再重载一次，一次唤出算一次机会 */
+function ensureRenderer() {
+  if (!rendererGone || !win || win.isDestroyed()) return;
+  rendererGone = false;
+  win.webContents.reload();
+}
+
 function toggleWindow() {
   if (!win || win.isDestroyed()) return;
   if (win.isVisible() && !win.isMinimized()) {
     win.hide();
   } else {
+    ensureRenderer();
     win.show();
     win.focus();
   }
 }
 
 /* ---------------- IPC ---------------- */
-ipcMain.handle('store:load', () => ({
+/* 只认主窗口主框架发来的消息。preload 只暴露给这一个页面，但万一页面被导航到了别处、
+   或将来多开了窗口，不该让别的 frame 也能读写数据、改窗口 */
+function fromMainWindow(e) {
+  if (!win || win.isDestroyed() || !e || e.sender !== win.webContents) return false;
+  let frame = null;
+  try { frame = e.senderFrame; } catch (_) { return false; }
+  return !frame || frame === win.webContents.mainFrame;
+}
+const ipc = {
+  handle(channel, fn) {
+    ipcMain.handle(channel, (e, ...args) => {
+      if (fromMainWindow(e)) return fn(...args);
+      console.warn('[ipc] rejected ' + channel + ' from an unexpected frame');
+      return undefined;
+    });
+  },
+  on(channel, fn) {
+    ipcMain.on(channel, (e, ...args) => {
+      if (!fromMainWindow(e)) {
+        console.warn('[ipc] rejected ' + channel + ' from an unexpected frame');
+        return;
+      }
+      fn(...args);
+    });
+  }
+};
+
+/* IPC 传来的点：不是有限的数字就当没有，免得 NaN 一路走到 setBounds 抛错 */
+function point(p) {
+  if (!p || !isFinite(p.x) || !isFinite(p.y)) return null;
+  return { x: p.x, y: p.y };
+}
+
+ipc.handle('store:load', () => ({
   ...store,
   settings: { ...store.settings },
   view: statePayload(),
-  notice: storeNotice
+  notice: storeNotice,
+  recovered: crashTimes.length > 0   // 渲染进程崩过又被重载：页面据此提示一句
 }));
 
-ipcMain.handle('store:save', (e, payload) => {
+ipc.handle('store:save', (payload) => {
   if (!payload) return { ok: false };
   const pendingBefore = store.tasks.length;
   if (Array.isArray(payload.tasks)) store.tasks = normalizeList(payload.tasks, false);
@@ -1039,7 +1117,7 @@ function exportDefaultPath() {
   return path.join(dir, `便签TODO-${dateStamp()}.json`);
 }
 
-ipcMain.handle('list:export', async () => {
+ipc.handle('list:export', async () => {
   try {
     const payload = {
       app: 'sticky-todo',
@@ -1063,7 +1141,7 @@ ipcMain.handle('list:export', async () => {
   }
 });
 
-ipcMain.handle('list:import', async () => {
+ipc.handle('list:import', async () => {
   try {
     const r = await dialog.showOpenDialog(win, {
       title: '导入清单',
@@ -1085,9 +1163,9 @@ ipcMain.handle('list:import', async () => {
   }
 });
 
-ipcMain.handle('win:get-state', () => statePayload());
+ipc.handle('win:get-state', () => statePayload());
 
-ipcMain.handle('hotkey:set', (e, accel) => {
+ipc.handle('hotkey:set', (accel) => {
   const next = String(accel || '').trim();
   if (!next || next.length > 60) return { ok: false, error: '无效的组合键', hotkey: store.settings.hotkey, hotkeyOk: hotkeyRegistered };
   const prev = store.settings.hotkey;
@@ -1105,7 +1183,7 @@ ipcMain.handle('hotkey:set', (e, accel) => {
   return { ok: true, hotkey: next, hotkeyOk: true };
 });
 
-ipcMain.handle('win:collapse', (e, payload) => {
+ipc.handle('win:collapse', (payload) => {
   const next = !!(payload && payload.collapsed);
   const m = payload && payload.mode;
   setCollapsed(next, m);
@@ -1113,7 +1191,7 @@ ipcMain.handle('win:collapse', (e, payload) => {
   return statePayload();
 });
 
-ipcMain.handle('win:set-mode', (e, m) => {
+ipc.handle('win:set-mode', (m) => {
   setMode(m);
   refreshTrayMenu();
   return statePayload();
@@ -1123,7 +1201,7 @@ ipcMain.handle('win:set-mode', (e, m) => {
    渲染层在页面内把外壳从展开矩形缩到收起锚点，全程不动窗口；
    只在动画开始/结束时各做一次 setBounds，把窗口"托住"外壳。
    begin 只放大窗口、不发 state；end 落状态并瞬时收/放窗口。 */
-ipcMain.handle('motion2:begin', (e, payload) => {
+ipc.handle('motion2:begin', (payload) => {
   if (!win || win.isDestroyed()) return { ok: false };
   const m = payload && payload.mode;
   mode = MODES.includes(m) ? m : mode;
@@ -1140,7 +1218,7 @@ ipcMain.handle('motion2:begin', (e, payload) => {
 });
 
 /* 收起成边缘条前，问主进程：当前窗口里能否直接演到边缘条位置 */
-ipcMain.handle('win:rail-plan', () => {
+ipc.handle('win:rail-plan', () => {
   if (!win || win.isDestroyed()) return { inside: false, shell: null };
   const b = win.getBounds();
   const r = collapsedRect('rail');
@@ -1152,7 +1230,7 @@ ipcMain.handle('win:rail-plan', () => {
   };
 });
 
-ipcMain.handle('motion2:end', (e, payload) => {
+ipc.handle('motion2:end', (payload) => {
   if (!win || win.isDestroyed()) return { ok: false };
   const next = !!(payload && payload.collapsed);
   const m = payload && payload.mode;
@@ -1174,7 +1252,7 @@ ipcMain.handle('motion2:end', (e, payload) => {
   return statePayload();
 });
 
-ipcMain.handle('win:peek', (e, on) => {
+ipc.handle('win:peek', (on) => {
   if (!win || win.isDestroyed()) return false;
   if (!collapsed || mode !== 'rail' || railDragging) return false;
   const b = win.getBounds();
@@ -1205,11 +1283,12 @@ function railDropPoint(p) {
 }
 
 let railSideSent = null;
-ipcMain.on('win:rail-drag', (e, p) => {
-  if (!win || win.isDestroyed() || !p) return;
+ipc.on('win:rail-drag', (p) => {
+  const pt = point(p);
+  if (!pt || !win || win.isDestroyed()) return;
   if (!collapsed || mode !== 'rail') return;
   railDragging = true;
-  const t = railDropPoint(p);
+  const t = railDropPoint(pt);
   store.settings.railSide = t.side;
   store.settings.railRatio = t.ratio;
   win.setBounds({ x: t.x, y: t.y, width: t.width, height: t.height }, false);
@@ -1219,26 +1298,28 @@ ipcMain.on('win:rail-drag', (e, p) => {
   }
 });
 
-ipcMain.on('win:rail-drag-end', () => {
+ipc.on('win:rail-drag-end', () => {
   railDragging = false;
   if (!win || win.isDestroyed()) return;
   scheduleWrite();
   sendState();
 });
 
-ipcMain.on('win:drag-start', (e, p) => {
-  if (!win || win.isDestroyed() || !p) return;
+ipc.on('win:drag-start', (p) => {
+  const pt = point(p);
+  if (!pt || !win || win.isDestroyed()) return;
   dragState = {
-    cursor: { x: p.x, y: p.y },
+    cursor: pt,
     origin: win.getPosition(),
     size: win.getSize()
   };
 });
 
-ipcMain.on('win:drag-move', (e, p) => {
-  if (!dragState || !win || win.isDestroyed() || !p) return;
-  const dx = p.x - dragState.cursor.x;
-  const dy = p.y - dragState.cursor.y;
+ipc.on('win:drag-move', (p) => {
+  const pt = point(p);
+  if (!pt || !dragState || !win || win.isDestroyed()) return;
+  const dx = pt.x - dragState.cursor.x;
+  const dy = pt.y - dragState.cursor.y;
   const pos = clampPosition(
     dragState.origin[0] + dx,
     dragState.origin[1] + dy,
@@ -1248,16 +1329,16 @@ ipcMain.on('win:drag-move', (e, p) => {
   win.setPosition(pos.x, pos.y, false);
 });
 
-ipcMain.on('win:drag-end', () => {
+ipc.on('win:drag-end', () => {
   if (!dragState) return;
   dragState = null;
   commitDragPosition();
 });
 
-ipcMain.on('win:hide', () => { if (win) win.hide(); });
-ipcMain.on('app:quit', () => { isQuitting = true; app.quit(); });
-ipcMain.handle('app:reveal-data', () => { ensureDir(); shell.openPath(APP_DIR); return true; });
-ipcMain.handle('app:set-autostart', (e, enabled) => applyAutostart(!!enabled));
+ipc.on('win:hide', () => { if (win) win.hide(); });
+ipc.on('app:quit', () => { isQuitting = true; app.quit(); });
+ipc.handle('app:reveal-data', () => { ensureDir(); shell.openPath(APP_DIR); return true; });
+ipc.handle('app:set-autostart', (enabled) => applyAutostart(!!enabled));
 
 /* ---------------- 生命周期 ---------------- */
 /* 开发自检钩子要用的内部句柄，见 dev/hooks.js；只有这些钩子装上时才会被调用 */
@@ -1268,7 +1349,7 @@ function devContext() {
     normalizeList, sanitizeList, rememberedDialogDir, exportDefaultPath,
     applyHotkey, registerAccel, applyAutostart, autostartInfo,
     shouldNotifyAllDone, clampNumber, zetaFromBounce,
-    setCollapsed, setMode, autoStarted,
+    setCollapsed, setMode, autoStarted, toggleWindow,
     quit: quitNow, flush: flushWrite
   };
 }
@@ -1278,7 +1359,7 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (win) { win.show(); win.focus(); }
+    if (win && !win.isDestroyed()) { ensureRenderer(); win.show(); win.focus(); }
   });
 
   app.whenReady().then(async () => {

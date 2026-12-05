@@ -1,14 +1,14 @@
 'use strict';
 
 /*
- * 开发自检钩子：SMOKE / SHOT / MOTIONTEST / MOTIONSTRIP / SELFTEST / UITEST / DESK / AUTOTEST。
+ * 开发自检钩子：SMOKE / SHOT / MOTIONTEST / MOTIONSTRIP / SELFTEST / UITEST / CRASHTEST / DESK / AUTOTEST。
  * 只在带对应 STICKY_* 环境变量时由 main.js 装上，平时一行都不执行。
  * 刻意留在安装包里（package.json 的 files 含 dev/）：打包后的程序也能跑同一套回归。
  *
  * ctx 是 main.js 交出来的内部句柄（见 devContext()），这里不直接碰 main.js 的模块状态。
  */
 
-const { app, screen, desktopCapturer, globalShortcut } = require('electron');
+const { app, BrowserWindow, screen, desktopCapturer, globalShortcut } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const TodoDates = require('../shared/dates');
@@ -331,6 +331,32 @@ module.exports.install = function install(ctx) {
             clampNumber(2000, 240, 900, 460) === 900 &&
             zetaFromBounce(0) === 1 &&
             zetaFromBounce(0.8) > 0.8 && zetaFromBounce(0.8) < 0.9);
+          // IPC 只认主窗口：另开一个用同一套 preload 的隐藏窗口，它的调用要全部落空、不动数据
+          // （主进程会为此打几行 [ipc] rejected 日志，是预期的）
+          const other = new BrowserWindow({
+            show: false,
+            webPreferences: {
+              preload: path.join(__dirname, '..', 'preload.js'),
+              contextIsolation: true, nodeIntegration: false, sandbox: true
+            }
+          });
+          await other.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+          // 返回值先在页面里变成字符串：executeJavaScript 不认带 undefined 属性的对象
+          const spy = JSON.parse(await other.webContents.executeJavaScript(`(async () => JSON.stringify({
+            state: typeof (await window.api.getState()),
+            loaded: typeof await window.api.load(),
+            saved: typeof await window.api.save({ tasks: [{ id: 'spy', text: '不该被写入', due: '2026-12-05' }] })
+          }))()`));
+          const spyHidden = await other.webContents.executeJavaScript("window.api.hide(); true");
+          other.destroy();
+          check('ipc-sender-guard', !!spy && spy.state === 'undefined' && spy.loaded === 'undefined' &&
+            spy.saved === 'undefined' && spyHidden === true && !store.tasks.some((t) => t.id === 'spy'), JSON.stringify(spy));
+          // 页面不导航去别处、不开新窗口
+          const urlBefore = win.webContents.getURL();
+          await run("location.href = 'https://example.invalid/'; true");
+          const opened = await run("window.open('about:blank') === null");
+          await sleep(400);
+          check('nav-guard', opened === true && win.webContents.getURL() === urlBefore, urlBefore);
         } catch (err) {
           check('exception', false, err && err.message);
         }
@@ -622,6 +648,60 @@ module.exports.install = function install(ctx) {
         }
         ctx.quit();
       }, 1500);
+    });
+  }
+
+  // 开发自检：STICKY_CRASHTEST=1 | hidden | loop → 强制崩掉渲染进程，
+  // 验证 render-process-gone 的自动重载（藏着窗口时照常重载；一分钟内崩太多次就停手）
+  if (process.env.STICKY_CRASHTEST) {
+    const kind = process.env.STICKY_CRASHTEST;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    let loads = 0;
+    let final = false;
+    win.webContents.on('did-finish-load', () => {
+      loads += 1;
+      setTimeout(async () => {
+        try {
+          if (loads === 1) {
+            if (kind === 'hidden') win.hide();
+            // 页面里留个标记：重载后它应该消失，证明确实换了个新页面
+            await win.webContents.executeJavaScript('window.__beforeCrash = true; true');
+            win.webContents.forcefullyCrashRenderer();
+            return;
+          }
+          if (kind === 'loop') {
+            // 首载 1 次 + 自动重载 3 次；第 4 次崩溃后主进程停手并把窗口藏起来，
+            // 从托盘 / 热键唤出时再给一次机会
+            if (final) return;
+            await sleep(300);
+            win.webContents.forcefullyCrashRenderer();
+            if (loads < 4) return;
+            await sleep(1500);
+            const hid = !win.isVisible();
+            final = true;
+            ctx.toggleWindow();
+            await sleep(1500);
+            const p = JSON.parse(await win.webContents.executeJavaScript(
+              'JSON.stringify({ api: !!window.api, toast: document.getElementById("toast").textContent })'));
+            console.log('CRASHTEST loop ' + JSON.stringify({ loads, hid, visible: win.isVisible(), p }));
+            console.log(loads === 5 && hid && win.isVisible() && p.api ? 'CRASHTEST_OK' : 'CRASHTEST_FAIL');
+          } else {
+            await sleep(kind === 'hidden' ? 2500 : 900);
+            const p = JSON.parse(await win.webContents.executeJavaScript(
+              'JSON.stringify({ api: !!window.api, marked: !!window.__beforeCrash, ' +
+              'toast: document.getElementById("toast").textContent })'));
+            const b = win.getBounds();
+            const ok = p.api && !p.marked && /已自动恢复/.test(p.toast) &&
+              b.width === EXPANDED.width && b.height === EXPANDED.height &&
+              (kind !== 'hidden' || !win.isVisible());
+            console.log('CRASHTEST ' + kind + ' ' + JSON.stringify({ loads, p, bounds: b, visible: win.isVisible() }));
+            console.log(ok ? 'CRASHTEST_OK' : 'CRASHTEST_FAIL');
+          }
+        } catch (err) {
+          console.error('CRASHTEST_FAIL', err && err.message);
+        }
+        if (loads > 1) ctx.quit();
+      }, 400);
     });
   }
 
