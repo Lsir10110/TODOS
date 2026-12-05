@@ -12,7 +12,7 @@ contextBridge.exposeInMainWorld('api', {
 
   getState: () => ipcRenderer.invoke('win:get-state'),
   collapse: (payload) => ipcRenderer.invoke('win:collapse', payload),
-  setMode: (mode) => ipcRenderer.invoke('win:set-mode', mode),
+  setMode: (mode, opts) => ipcRenderer.invoke('win:set-mode', mode, opts),
   motion2Begin: (payload) => ipcRenderer.invoke('motion2:begin', payload),
   motion2End: (payload) => ipcRenderer.invoke('motion2:end', payload),
   peek: (on) => ipcRenderer.invoke('win:peek', on),
@@ -33,8 +33,10 @@ contextBridge.exposeInMainWorld('api', {
   importList: () => ipcRenderer.invoke('list:import'),
   setHotkey: (accel) => ipcRenderer.invoke('hotkey:set', accel),
   setAutostart: (on) => ipcRenderer.invoke('app:set-autostart', on),
+  setReducedMotion: (on) => ipcRenderer.send('app:reduced-motion', on),
 
   onState: (cb) => ipcRenderer.on('win:state', (_e, s) => cb(s)),
   onWriteState: (cb) => ipcRenderer.on('store:write-state', (_e, s) => cb(s)),
-  onOpenSettings: (cb) => ipcRenderer.on('app:open-settings', () => cb())
+  onOpenSettings: (cb) => ipcRenderer.on('app:open-settings', () => cb()),
+  onTrayShape: (cb) => ipcRenderer.on('app:tray-shape', (_e, p) => cb(p))
 });

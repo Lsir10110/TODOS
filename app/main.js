@@ -84,6 +84,10 @@ const CRASH_WINDOW_MS = 60000;
 const CRASH_RELOAD_LIMIT = 3;  // 一分钟内最多自动重载这么多次
 const crashTimes = [];         // 渲染进程崩溃的时间戳（不含退出时的正常结束）
 let rendererGone = false;    // 崩得太频繁、不再自动重载：窗口已藏起，下一次唤出时再试一次
+let rendererReady = false;   // 页面已加载完，可以接收托盘形态命令
+let reducedMotion = false;   // 系统「减少动态效果」：窗口补间直接落终态（渲染层同步过来）
+let trayPending = null;      // 托盘形态命令等待渲染层完成：{ mode, at }
+let trayTimer = null;
 let animTimer = null;
 let dragState = null;
 let railDragging = false;
@@ -427,7 +431,8 @@ function applyBounds(target, opts) {
 
   // 窗口级补间默认开启：外壳弹簧，内容由渲染层"先淡出、晚淡入"配合。
   // 透明窗口在个别显卡上逐帧 setBounds 可能闪，可用 STICKY_ANIMATE=0 关掉。
-  if (opts && opts.instant) {
+  // 系统开了「减少动态效果」或调用方要求瞬时，直接落终态。
+  if ((opts && opts.instant) || reducedMotion) {
     clearInterval(animTimer);
     win.setBounds(t, false);
     return;
@@ -681,6 +686,10 @@ function createWindow() {
     } catch (_) { /* ignore */ }
   });
 
+  // 托盘形态命令只发给随时能接活的页面：重载/崩溃期间标记为未就绪，主进程走瞬时回退
+  win.webContents.on('did-start-loading', () => { rendererReady = false; });
+  win.webContents.on('did-finish-load', () => { rendererReady = true; });
+
   const query = {};
   if (process.env.STICKY_PERF === '1') query.perf = '1';
   if (process.env.STICKY_MOTION2 !== '0') query.motion2 = '1';
@@ -699,6 +708,7 @@ function createWindow() {
   /* 渲染进程崩了（多半是显卡驱动或 Chromium 自身）：数据都在主进程，重载页面就回来了。
      窗口藏着时也照常重载；一分钟内崩得太频繁就不再自动重载，把窗口藏起来，免得无限闪 */
   win.webContents.on('render-process-gone', (_e, details) => {
+    rendererReady = false;
     const expected = details.reason === 'clean-exit' || isQuitting || sessionEnding;
     console.error('[renderer] gone reason=' + details.reason + ' exitCode=' + details.exitCode +
       (expected ? ' (quitting)' : ''));
@@ -741,9 +751,10 @@ function createWindow() {
 }
 
 /* ---------------- 收起 / 展开 / 换形态 ---------------- */
-function setCollapsed(next, nextMode) {
+function setCollapsed(next, nextMode, opts) {
   if (!win || win.isDestroyed()) return;
   const m = MODES.includes(nextMode) ? nextMode : mode;
+  const instant = !!(opts && opts.instant);
 
   if (next) {
     if (!collapsed) {
@@ -756,11 +767,11 @@ function setCollapsed(next, nextMode) {
     }
     collapsed = true;
     mode = m;
-    applyBounds(collapsedRect(mode), { expand: false });
+    applyBounds(collapsedRect(mode), { expand: false, instant });
   } else {
     collapsed = false;
     mode = m;
-    applyBounds(expandedRect(), { expand: true });
+    applyBounds(expandedRect(), { expand: true, instant });
   }
 
   store.settings.collapsed = collapsed;
@@ -769,12 +780,12 @@ function setCollapsed(next, nextMode) {
   sendState();
 }
 
-function setMode(nextMode) {
+function setMode(nextMode, opts) {
   if (!MODES.includes(nextMode)) return;
   mode = nextMode;
   store.settings.mode = mode;
   if (collapsed && win && !win.isDestroyed()) {
-    applyBounds(collapsedRect(mode), { expand: false });
+    applyBounds(collapsedRect(mode), { expand: false, instant: !!(opts && opts.instant) });
   }
   scheduleWrite();
   sendState();
@@ -829,6 +840,44 @@ function trayIcon() {
   return icon;
 }
 
+function clearTrayPending() {
+  if (trayTimer) clearTimeout(trayTimer);
+  trayTimer = null;
+  trayPending = null;
+}
+
+/* 托盘形态切换的回退路径：窗口隐藏 / 渲染层未就绪时没有动画可看，直接瞬移到位 */
+function applyTrayModeInstant(m) {
+  clearTrayPending();
+  // 复用 setCollapsed：展开态会先记住当前位置，下次展开不会跑回旧坐标
+  setCollapsed(true, m, { instant: true });
+  refreshTrayMenu();
+}
+
+/* 托盘点「收起形态」：展开态交给渲染层走 MOTION2，窗口和内容一起收；
+   已收起 / 窗口隐藏 / 渲染层没准备好时走瞬时回退。 */
+function trayPickMode(m) {
+  if (!MODES.includes(m) || !win || win.isDestroyed()) return false;
+  if (collapsed) {
+    setMode(m, { instant: true });
+    refreshTrayMenu();
+    return true;
+  }
+  if (win.isVisible() && !win.isMinimized() && rendererReady && !rendererGone) {
+    clearTrayPending();
+    trayPending = { mode: m, at: Date.now() };
+    win.webContents.send('app:tray-shape', { mode: m });
+    trayTimer = setTimeout(() => {
+      if (!trayPending || trayPending.mode !== m) return;
+      console.warn('[tray] renderer did not finish shape switch, falling back to instant');
+      applyTrayModeInstant(m);
+    }, 1500);
+    return true;
+  }
+  applyTrayModeInstant(m);
+  return true;
+}
+
 function buildTrayMenu() {
   return Menu.buildFromTemplate([
     {
@@ -839,9 +888,9 @@ function buildTrayMenu() {
     {
       label: '收起形态',
       submenu: [
-        { label: '药丸条', type: 'radio', checked: mode === 'pill', click: () => { setMode('pill'); if (!collapsed) setCollapsed(true, 'pill'); } },
-        { label: '圆钮',   type: 'radio', checked: mode === 'orb',  click: () => { setMode('orb');  if (!collapsed) setCollapsed(true, 'orb'); } },
-        { label: '边缘条', type: 'radio', checked: mode === 'rail', click: () => { setMode('rail'); if (!collapsed) setCollapsed(true, 'rail'); } }
+        { label: '药丸条', type: 'radio', checked: mode === 'pill', click: () => trayPickMode('pill') },
+        { label: '圆钮',   type: 'radio', checked: mode === 'orb',  click: () => trayPickMode('orb') },
+        { label: '边缘条', type: 'radio', checked: mode === 'rail', click: () => trayPickMode('rail') }
       ]
     },
     {
@@ -1136,13 +1185,15 @@ ipc.handle('hotkey:set', (accel) => {
 ipc.handle('win:collapse', (payload) => {
   const next = !!(payload && payload.collapsed);
   const m = payload && payload.mode;
-  setCollapsed(next, m);
+  clearTrayPending();
+  setCollapsed(next, m, { instant: !!(payload && payload.instant) });
   refreshTrayMenu();
   return statePayload();
 });
 
-ipc.handle('win:set-mode', (m) => {
-  setMode(m);
+ipc.handle('win:set-mode', (m, opts) => {
+  clearTrayPending();
+  setMode(m, opts);
   refreshTrayMenu();
   return statePayload();
 });
@@ -1182,6 +1233,7 @@ ipc.handle('win:rail-plan', () => {
 
 ipc.handle('motion2:end', (payload) => {
   if (!win || win.isDestroyed()) return { ok: false };
+  clearTrayPending();
   const next = !!(payload && payload.collapsed);
   const m = payload && payload.mode;
   mode = MODES.includes(m) ? m : mode;
@@ -1281,6 +1333,7 @@ ipc.on('win:drag-end', () => {
 
 ipc.on('win:hide', () => { if (win) win.hide(); });
 ipc.on('app:quit', () => { isQuitting = true; app.quit(); });
+ipc.on('app:reduced-motion', (on) => { reducedMotion = !!on; });
 ipc.handle('app:reveal-data', () => { ensureDir(); shell.openPath(APP_DIR); return true; });
 ipc.handle('app:set-autostart', (enabled) => applyAutostart(!!enabled));
 
@@ -1295,6 +1348,7 @@ function devContext() {
     applyHotkey, registerAccel, applyAutostart, autostartInfo,
     shouldNotifyAllDone, clampNumber, zetaFromBounce,
     setCollapsed, setMode, autoStarted, toggleWindow,
+    trayPick: trayPickMode,
     quit: quitNow, flush: flushWrite
   };
 }

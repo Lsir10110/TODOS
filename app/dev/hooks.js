@@ -226,6 +226,52 @@ module.exports.install = function install(ctx) {
           await sleep(750);
           b = win.getBounds();
           check('expand-back', b.width === 320 && b.height === 452, JSON.stringify(b));
+          // 托盘收起形态：展开态点「圆钮」交给渲染层走 MOTION2，窗口和内容在结束时一起换；
+          // 已收起时换形态走瞬时回退，不留下"窗口动了、内容还没动"的中间态
+          const trayPicked = ctx.trayPick('orb');
+          await sleep(1000);
+          b = win.getBounds();
+          const trayShape = await run("document.body.dataset.shape");
+          const trayState = await run("window.api.getState()");
+          check('tray-motion2-collapse', trayPicked === true && b.width === 56 && b.height === 56 &&
+            trayShape === 'orb' && trayState.collapsed === true && trayState.mode === 'orb',
+            JSON.stringify({ b, trayShape, collapsed: trayState.collapsed, mode: trayState.mode }));
+          await run("window.api.collapse({collapsed:false})");
+          await sleep(900);
+          const trayPicked2 = ctx.trayPick('rail');
+          await sleep(260);
+          b = win.getBounds();
+          const railShape = await run("document.body.dataset.shape");
+          const railState = await run("window.api.getState()");
+          check('tray-mode-instant', trayPicked2 === true && b.width === 12 && b.height === 132 &&
+            railShape === 'rail' && railState.mode === 'rail',
+            JSON.stringify({ b, railShape, mode: railState.mode }));
+          await run("window.api.collapse({collapsed:false})");
+          await sleep(900);
+          await run("window.api.setMode('pill', {instant:true})");
+          // 系统「减少动态效果」：弹簧不再逐帧跑，收起要在一个 rAF 内落终态
+          const canReduce = await run('!!(window.__motion2 && window.__motion2.reduce)');
+          if (canReduce) {
+            await run("window.__motion2.reduce(true); window.__motion2.collapse(); true");
+            await sleep(260);
+            b = win.getBounds();
+            check('reduced-motion-instant', b.width === 274 && b.height === 52, JSON.stringify(b));
+            await run("window.__motion2.reduce(false); window.api.collapse({collapsed:false}); true");
+            await sleep(900);
+          }
+          // 窗口隐藏时托盘点形态：没有动画可看，直接瞬移到位，并记住展开位置
+          win.hide();
+          const hiddenPick = ctx.trayPick('orb');
+          await sleep(300);
+          b = win.getBounds();
+          const hiddenState = await run("window.api.getState()");
+          check('tray-hidden-instant', hiddenPick === true && b.width === 56 && b.height === 56 &&
+            hiddenState.mode === 'orb' && hiddenState.collapsed === true,
+            JSON.stringify({ b, mode: hiddenState.mode, collapsed: hiddenState.collapsed }));
+          win.show();
+          await run("window.api.collapse({collapsed:false})");
+          await sleep(900);
+          await run("window.api.setMode('pill', {instant:true})");
           await run("window.api.save({tasks:[{id:'x1',text:'自检任务',p:1,due:'2026-12-05'},{id:'x2',text:'坏日期',p:0,due:'2026-02-31'}],archived:[{id:'a9',text:'旧事',p:0,due:'2026-12-01',doneAt:1}],settings:{mode:'pill',theme:'mint',glass:70}})");
           await sleep(700);
           const st = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'tasks.json'), 'utf8'));
@@ -395,6 +441,29 @@ module.exports.install = function install(ctx) {
         try {
           await run("document.getElementById('btnOpenSettings').click(); true");
           await sleep(650);
+          // 设置页打开：role/aria 正确，关闭的归档页与主界面进入 inert，焦点落到返回按钮
+          const a11yOpen = JSON.parse(await run(`JSON.stringify((() => {
+            const s = document.getElementById('settings');
+            const a = document.getElementById('arch');
+            return {
+              role: s.getAttribute('role'),
+              modal: s.getAttribute('aria-modal'),
+              labelled: s.getAttribute('aria-labelledby'),
+              title: !!document.getElementById('settingsTitle'),
+              inert: s.hasAttribute('inert'),
+              hidden: s.getAttribute('aria-hidden'),
+              archInert: a.hasAttribute('inert'),
+              panelInert: document.getElementById('panel').hasAttribute('inert'),
+              pillInert: document.getElementById('pill').hasAttribute('inert'),
+              focus: document.activeElement && document.activeElement.id,
+              expanded: document.getElementById('btnOpenSettings').getAttribute('aria-expanded')
+            };
+          })())`));
+          const a11yOpenOk = a11yOpen.role === 'dialog' && a11yOpen.modal === 'true' &&
+            a11yOpen.labelled === 'settingsTitle' && a11yOpen.title && !a11yOpen.inert &&
+            a11yOpen.hidden === null && a11yOpen.archInert && a11yOpen.panelInert &&
+            a11yOpen.pillInert && a11yOpen.focus === 'closeSettings' && a11yOpen.expanded === 'true';
+          console.log('[uitest] a11y open', JSON.stringify(a11yOpen));
           const cursor = await run("(() => { const a = document.getElementById('btnExport'); const b = document.getElementById('btnImport'); return [getComputedStyle(a).cursor, getComputedStyle(b).cursor]; })()");
           console.log('[uitest] data buttons cursor =', JSON.stringify(cursor));
           // 热键录制：点按钮 → 按 Ctrl+Alt+K → 应注册成功并显示新组合，再恢复 Alt+Space
@@ -410,13 +479,14 @@ module.exports.install = function install(ctx) {
           await sleep(300);
           const hotkeyBack = globalShortcut.isRegistered('Alt+Space');
           const hotkeyOk = recording && /Ctrl \+ Alt \+ K/.test(hotkeyText) && hotkeySet && hotkeyBack;
-          // 开机自启：开发模式下点开关应提示原因且保持关闭
+          // 开机自启：开发模式下点开关应提示原因且保持原状（不假设初始一定是关）
+          const autoBefore = await run("document.querySelector('[data-switch=\"autostart\"]').classList.contains('on')");
           await run("document.querySelector('[data-switch=\"autostart\"]').click(); true");
           await sleep(350);
           const autoToast = await run("document.getElementById('toast').textContent");
           const autoOn = await run("document.querySelector('[data-switch=\"autostart\"]').classList.contains('on')");
-          console.log('[uitest] autostart toast=', autoToast, 'on=', autoOn);
-          const autostartOk = !autoOn && /开发模式/.test(autoToast);
+          console.log('[uitest] autostart toast=', autoToast, 'before=', autoBefore, 'after=', autoOn);
+          const autostartOk = autoOn === autoBefore && /开发模式/.test(autoToast);
           // 动效设置：改三个滑杆能落盘；点「恢复默认」回到 460/300/0.8
           const motionOk = await run(`(async () => {
             const exp = document.getElementById('motionExpandRange');
@@ -504,6 +574,22 @@ module.exports.install = function install(ctx) {
           const after = await run("document.getElementById('settings').className");
           console.log('[uitest] after=', after);
           const sheetClosed = before.includes('open') && !after.includes('open');
+          // 关闭后：sheet 重新 inert，主界面恢复可交互，焦点回到打开它的按钮
+          const a11yClosed = JSON.parse(await run(`JSON.stringify((() => {
+            const s = document.getElementById('settings');
+            return {
+              inert: s.hasAttribute('inert'),
+              hidden: s.getAttribute('aria-hidden'),
+              panelInert: document.getElementById('panel').hasAttribute('inert'),
+              pillInert: document.getElementById('pill').hasAttribute('inert'),
+              focus: document.activeElement && document.activeElement.id,
+              expanded: document.getElementById('btnOpenSettings').getAttribute('aria-expanded')
+            };
+          })())`));
+          const a11yClosedOk = a11yClosed.inert && a11yClosed.hidden === 'true' &&
+            !a11yClosed.panelInert && !a11yClosed.pillInert &&
+            a11yClosed.focus === 'btnOpenSettings' && a11yClosed.expanded === 'false';
+          console.log('[uitest] a11y closed', JSON.stringify(a11yClosed));
           // 勾选链路与撤回/导入：连点只归档一次、勾后立刻删除不归档、重绘不让已勾的行复活、
           // 撤回保留截止日期（已过期则抬到今天）、导入原样带回日期与创建时间
           const lock = await run(`(async () => {
@@ -556,18 +642,21 @@ module.exports.install = function install(ctx) {
             const back = T.state().tasks.find((x) => x.id === a.id);
             const restore = !!back && back.due === tomorrow && archCount(a.id) === 0;
             // 5) 导入：due / at 原样带回，重复导入不新增；已过期的归档撤回后抬到今天
+            // id 每次唯一，重复跑 UITEST 也不会被上一轮的数据干扰
+            const impId = 'ui-imp-' + Date.now().toString(36);
+            const impArchId = 'ui-impa-' + Date.now().toString(36);
             const batch = {
-              tasks: [{ id: 'ui-imp-1', text: 'UI 回归：导入', p: 0, due: '2026-12-24', at: 123 }],
-              archived: [{ id: 'ui-imp-a1', text: 'UI 回归：导入归档', p: 1, due: '2026-01-10', doneAt: 456 }]
+              tasks: [{ id: impId, text: 'UI 回归：导入', p: 0, due: '2026-12-24', at: 123 }],
+              archived: [{ id: impArchId, text: 'UI 回归：导入归档', p: 1, due: '2026-01-10', doneAt: 456 }]
             };
             const first = T.applyImport(batch);
             const again = T.applyImport(batch);
-            const it = T.state().tasks.find((x) => x.id === 'ui-imp-1');
-            const ia = T.state().archived.find((x) => x.id === 'ui-imp-a1');
+            const it = T.state().tasks.find((x) => x.id === impId);
+            const ia = T.state().archived.find((x) => x.id === impArchId);
             const imp = first === 2 && again === 0 && !!it && it.due === '2026-12-24' && it.at === 123 &&
               !!ia && ia.due === '2026-01-10' && ia.p === 1 && ia.doneAt === 456;
             archRow('UI 回归：导入归档').querySelector('button').click();
-            const lifted = T.state().tasks.find((x) => x.id === 'ui-imp-a1');
+            const lifted = T.state().tasks.find((x) => x.id === impArchId);
             const lift = !!lifted && lifted.due === Du.todayStr();
             // 6) 双击改文字：回车保存、Esc 取消、!! 双向生效、编辑中途重绘不丢草稿
             document.getElementById('closeArch').click();
@@ -661,7 +750,9 @@ module.exports.install = function install(ctx) {
           const writeOk = w1 === false && w2 === false && /保存失败/.test(warnShown.toast) && /重试/.test(warnShown.warn) &&
             warnCleared === 'hidden' && toastAfter === '数据已保存';
           const cursorOk = cursor.length === 2 && cursor.every((c) => c === 'pointer');
-          console.log(sheetClosed && cursorOk && hotkeyOk && autostartOk && motionOk && enterOk && dueOk && lockOk && writeOk ? 'UITEST_PASS' : 'UITEST_FAIL');
+          const flags = { a11yOpenOk, a11yClosedOk, sheetClosed, cursorOk, hotkeyOk, autostartOk, motionOk, enterOk, dueOk, lockOk, writeOk };
+          console.log('[uitest] flags', JSON.stringify(flags));
+          console.log(Object.values(flags).every(Boolean) ? 'UITEST_PASS' : 'UITEST_FAIL');
         } catch (err) {
           console.error('[uitest]', err);
         }

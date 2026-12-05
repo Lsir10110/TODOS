@@ -326,6 +326,21 @@
   const NO_FADE = QUERY.has('nofade');
   const MOTION2 = QUERY.has('motion2');
   const M2_SLOW = Math.max(1, Math.min(8, Number(QUERY.get('slow') || 1) || 1));
+  // 系统「减少动态效果」：CSS 已经关掉了 transition，但页面内的弹簧和主进程的窗口补间还在跑。
+  // 这里统一成"直接落终态"，并把偏好同步给主进程（托盘/回退路径也用得上）。
+  const REDUCE_MEDIA = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  let reduceOverride = null;
+  function prefersReducedMotion() {
+    return reduceOverride != null ? reduceOverride : !!(REDUCE_MEDIA && REDUCE_MEDIA.matches);
+  }
+  function syncReducedMotion() {
+    if (api && api.setReducedMotion) api.setReducedMotion(prefersReducedMotion());
+  }
+  if (REDUCE_MEDIA && REDUCE_MEDIA.addEventListener) {
+    REDUCE_MEDIA.addEventListener('change', () => {
+      if (reduceOverride == null) syncReducedMotion();
+    });
+  }
   // 页面内的目标矩形：展开 320×452，药丸贴左上、圆钮贴右下（单位 DIP，和主进程同一份常量）
   const M2_EXPANDED = { left: 0, top: 0, ...Geo.EXPANDED };
   const M2_SHAPES = { pill: Geo.shapeAnchor('pill'), orb: Geo.shapeAnchor('orb') };
@@ -364,6 +379,12 @@
   }
   function m2Spring(from, to, expand, done) {
     const f = m2Floater();
+    // 减少动态效果：不逐帧补间，直接落到目标矩形；仍留一帧让调用方按顺序收尾
+    if (prefersReducedMotion()) {
+      m2Set(to);
+      requestAnimationFrame(() => done());
+      return;
+    }
     const t0 = performance.now();
     const mp = Motion.motionParams(S.settings, expand);
     // 时长只缩放角频率，阻尼形状不变；M2_SLOW 用于抓帧慢放
@@ -388,7 +409,7 @@
     if (view.mode === 'rail') { railCollapse(); return; }
     const shape = M2_SHAPES[view.mode] || M2_SHAPES.pill;
     view.collapsed = true;
-    closeSheets();
+    closeSheets({ silent: true });
     closeDuePop();
     document.body.classList.add('is-collapsed', 'm2-anim');
     m2Set(M2_EXPANDED);
@@ -404,7 +425,7 @@
      两种情况都不逐帧改窗口尺寸，避免窄条动画撕裂。 */
   async function railCollapse() {
     view.collapsed = true;
-    closeSheets();
+    closeSheets({ silent: true });
     closeDuePop();
     document.body.classList.add('is-collapsed', 'm2-anim');
     if (window.__perfMark) window.__perfMark();
@@ -419,8 +440,8 @@
       });
       return;
     }
-    // 窗口离屏幕边缘较远：面板已经淡出，等一小拍再瞬时跳到边缘条
-    await new Promise((r) => setTimeout(r, 160));
+    // 窗口离屏幕边缘较远：面板已经淡出，等一小拍再瞬时跳到边缘条（减少动态效果时不等）
+    if (!prefersReducedMotion()) await new Promise((r) => setTimeout(r, 160));
     try { if (api) await api.motion2End({ collapsed: true, mode: 'rail' }); } catch (_) { /* ignore */ }
     m2Clear();
     document.body.classList.remove('m2-anim');
@@ -451,7 +472,13 @@
       collapse: () => { m2Collapse(); return true; },
       expand: () => { m2Expand(); return true; },
       slow: M2_SLOW,
-      digest: () => (window.__perfDigest ? window.__perfDigest() : null)
+      digest: () => (window.__perfDigest ? window.__perfDigest() : null),
+      // 测试用：强制/还原「减少动态效果」，同时同步给主进程
+      reduce: (on) => {
+        reduceOverride = on == null ? null : !!on;
+        syncReducedMotion();
+        return prefersReducedMotion();
+      }
     };
   }
 
@@ -484,10 +511,10 @@
       document.body.classList.remove('peeking');
       closeSheets();
     }
-    beginMorph(motionDur(next ? false : true) + 120);
+    beginMorph(prefersReducedMotion() ? 20 : motionDur(next ? false : true) + 120);
     if (next && NO_FADE) document.body.classList.add('instant-collapse');
     if (api) {
-      api.collapse({ collapsed: next, mode: view.mode }).then((st) => {
+      api.collapse({ collapsed: next, mode: view.mode, instant: prefersReducedMotion() }).then((st) => {
         if (st) applyGlass(S.settings.glass);
       }).catch(() => {});
     }
@@ -496,13 +523,17 @@
   function collapse() { setCollapsed(true); }
   function expand() { setCollapsed(false); }
 
-  function chooseMode(m) {
+  function applyModeLocal(m) {
     view.mode = m;
     S.settings.mode = m;
     document.body.dataset.shape = m;
     $$('#modeCards .mode-card').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
+  }
+
+  function chooseMode(m) {
+    applyModeLocal(m);
     persist();
-    if (api) api.setMode(m).catch(() => {});
+    if (api) api.setMode(m, { instant: prefersReducedMotion() }).catch(() => {});
   }
 
   /* ---------------- 收起态拖拽（原生 drag-region 会吞掉 click） ---------------- */
@@ -621,22 +652,77 @@
   }
 
   /* ---------------- 面板 ---------------- */
-  function openSheet(sel) {
-    closeSheets();
+  const SHEET_BACKDROP = ['#panel', '#pill', '#orb', '#rail', '#duePop'];
+  let sheetReturnFocus = null;
+
+  /* 没有 sheet 打开时，sheet 必须彻底退场：inert 挡住 Tab 与指针，aria-hidden 让读屏跳过；
+     sheet 打开时反过来把主界面设为 inert，焦点才真正留在面板里。 */
+  function applySheetState() {
+    const open = $('.sheet.open');
+    $$('.sheet').forEach((s) => {
+      const active = s === open;
+      s.toggleAttribute('inert', !active);
+      if (active) s.removeAttribute('aria-hidden');
+      else s.setAttribute('aria-hidden', 'true');
+    });
+    SHEET_BACKDROP.forEach((sel) => {
+      const el = $(sel);
+      if (el) el.toggleAttribute('inert', !!open);
+    });
+    const settingsBtn = $('#btnOpenSettings');
+    const archBtn = $('#openArch');
+    if (settingsBtn) settingsBtn.setAttribute('aria-expanded', String(!!open && open.id === 'settings'));
+    if (archBtn) archBtn.setAttribute('aria-expanded', String(!!open && open.id === 'arch'));
+  }
+
+  function openSheet(sel, opener) {
     const el = $(sel);
     if (!el) return;
+    const active = document.activeElement;
+    const returnTo = opener || (active && active !== document.body && !active.closest('.sheet') ? active : null);
+    closeSheets({ silent: true });
+    sheetReturnFocus = returnTo;
     el.classList.add('open', 'animating');
+    applySheetState();
     clearTimeout(el._animTimer);
     el._animTimer = setTimeout(() => el.classList.remove('animating'), 380);
+    // 打开后把焦点送进面板：关闭时再还给触发它的按钮
+    const focusTarget = el.querySelector('.sheet-head .back') || el;
+    requestAnimationFrame(() => {
+      try { focusTarget.focus({ preventScroll: true }); } catch (_) { /* ignore */ }
+    });
   }
-  function closeSheets() {
+  function closeSheets(opts) {
     stopHotkeyRecording();
-    $$('.sheet.open').forEach((s) => {
+    const open = $$('.sheet.open');
+    if (!open.length) {
+      applySheetState();
+      return;
+    }
+    const active = document.activeElement;
+    const focusInside = open.some((s) => s.contains(active));
+    const closedId = open[0].id;
+    open.forEach((s) => {
       s.classList.add('animating');
       clearTimeout(s._animTimer);
       s._animTimer = setTimeout(() => s.classList.remove('animating'), 380);
       s.classList.remove('open');
     });
+    const returnTo = sheetReturnFocus;
+    sheetReturnFocus = null;
+    applySheetState();
+    if (opts && opts.silent) return;
+    if (focusInside) {
+      const fallback = closedId === 'settings' ? $('#btnOpenSettings') : $('#openArch');
+      const target = returnTo && returnTo.isConnected ? returnTo : fallback;
+      if (target && !document.body.classList.contains('is-collapsed') && target.offsetParent !== null) {
+        requestAnimationFrame(() => {
+          try { target.focus({ preventScroll: true }); } catch (_) { /* ignore */ }
+        });
+      } else if (document.activeElement && document.activeElement !== document.body) {
+        document.activeElement.blur();
+      }
+    }
   }
 
   function syncComposer() {
@@ -1035,10 +1121,10 @@
   function bind() {
     $('#btnCollapse').addEventListener('click', collapse);
     $('#btnHide').addEventListener('click', () => { if (api) api.hide(); });
-    $('#btnOpenSettings').addEventListener('click', () => openSheet('#settings'));
-    $('#closeSettings').addEventListener('click', closeSheets);
-    $('#openArch').addEventListener('click', () => openSheet('#arch'));
-    $('#closeArch').addEventListener('click', closeSheets);
+    $('#btnOpenSettings').addEventListener('click', (e) => openSheet('#settings', e.currentTarget));
+    $('#closeSettings').addEventListener('click', () => closeSheets());
+    $('#openArch').addEventListener('click', (e) => openSheet('#arch', e.currentTarget));
+    $('#closeArch').addEventListener('click', () => closeSheets());
 
     $('#btnFocus').addEventListener('click', () => $('#input').focus());
     $('#input').addEventListener('input', syncComposer);
@@ -1212,6 +1298,7 @@
     bindDrag($('#orb'));
     bindRail();
     bindPointerLight();
+    applySheetState();
   }
 
   /* ---------------- 启动 ---------------- */
@@ -1224,6 +1311,7 @@
       render();
       return;
     }
+    syncReducedMotion();
 
     try {
       const data = await api.load();
@@ -1266,7 +1354,7 @@
       setRailSide(view.railSide);
       document.body.classList.toggle('is-collapsed', !!view.collapsed);
       if (view.collapsed !== wasCollapsed) {
-        if (view.collapsed) { closeSheets(); hideToast(); }
+        if (view.collapsed) { closeSheets({ silent: true }); hideToast(); }
         if (!view.collapsed) document.body.classList.remove('peeking');
       }
       reflectSettings();
@@ -1279,6 +1367,17 @@
       if (view.collapsed) expand();
       setTimeout(() => openSheet('#settings'), 140);
     });
+
+    // 托盘选收起形态：主进程不直接动窗口，交给渲染层按 MOTION2 收起，窗口和内容一起到位。
+    // 窗口隐藏 / 渲染层未就绪时主进程会走瞬时回退，不会发这条命令。
+    if (api.onTrayShape) {
+      api.onTrayShape((p) => {
+        if (!p || !p.mode) return;
+        applyModeLocal(p.mode);
+        if (!view.collapsed) setCollapsed(true);
+        else api.setMode(p.mode, { instant: prefersReducedMotion() }).catch(() => {});
+      });
+    }
 
     if (api.onRailSide) api.onRailSide((side) => setRailSide(side));
     if (api.onWriteState) api.onWriteState(onWriteState);

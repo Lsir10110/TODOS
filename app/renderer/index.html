@@ -33,7 +33,8 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
             stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
         </button>
-        <button class="icon-btn" id="btnOpenSettings" title="设置">
+        <button class="icon-btn" id="btnOpenSettings" title="设置" aria-label="打开设置"
+          aria-haspopup="dialog" aria-controls="settings" aria-expanded="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <circle cx="12" cy="12" r="3"/>
             <path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1A1.7 1.7 0 004.6 9a1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>
@@ -48,7 +49,7 @@
 
     <div class="arch-strip">
       <span id="archCount">已完成 0</span>
-      <button id="openArch">查看归档 →</button>
+      <button id="openArch" aria-haspopup="dialog" aria-controls="arch" aria-expanded="false">查看归档 →</button>
     </div>
 
     <div class="composer">
@@ -120,13 +121,14 @@
   </div>
 
   <!-- ================= 设置面板 ================= -->
-  <div class="sheet" id="settings">
+  <div class="sheet" id="settings" role="dialog" aria-modal="true" aria-labelledby="settingsTitle"
+    aria-hidden="true" inert>
     <div class="sheet-head">
-      <button class="back" id="closeSettings" title="返回">
+      <button class="back" id="closeSettings" title="返回" aria-label="关闭设置">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
           stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
       </button>
-      <b>设置</b>
+      <b id="settingsTitle">设置</b>
       <span class="ver" id="verSheet"></span>
     </div>
     <div class="sheet-body">
@@ -236,13 +238,14 @@
   </div>
 
   <!-- ================= 归档面板 ================= -->
-  <div class="sheet" id="arch">
+  <div class="sheet" id="arch" role="dialog" aria-modal="true" aria-labelledby="archTitle"
+    aria-hidden="true" inert>
     <div class="sheet-head">
-      <button class="back" id="closeArch" title="返回">
+      <button class="back" id="closeArch" title="返回" aria-label="关闭归档">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
           stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
       </button>
-      <b>已归档</b>
+      <b id="archTitle">已归档</b>
       <span class="ver">可撤回</span>
     </div>
     <div class="sheet-body">
