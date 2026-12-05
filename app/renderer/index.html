@@ -63,7 +63,7 @@
     <footer>
       <button id="btnHide" title="隐藏到托盘">隐藏</button>
       <span class="sp"></span>
-      <span class="ver">STICKY · V1</span>
+      <span class="ver" id="verFooter">STICKY</span>
     </footer>
   </div>
 
@@ -127,7 +127,7 @@
           stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
       </button>
       <b>设置</b>
-      <span class="ver">V1</span>
+      <span class="ver" id="verSheet"></span>
     </div>
     <div class="sheet-body">
 
@@ -193,10 +193,6 @@
         <div class="switch-row">
           <span>始终置顶<small>关闭后可能被其它窗口盖住</small></span>
           <button class="sw-track on" data-switch="alwaysOnTop"></button>
-        </div>
-        <div class="switch-row">
-          <span>不进任务栏<small>浮窗定位，用托盘 / 全局热键唤出</small></span>
-          <span class="mini-ok">固定</span>
         </div>
         <div class="switch-row">
           <span>记住位置<small>按展开态位置记忆，收起时按锚点推导</small></span>

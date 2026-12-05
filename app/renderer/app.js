@@ -21,7 +21,6 @@
     theme: 'mist',
     glass: 88,
     alwaysOnTop: true,
-    showInTaskbar: false,
     rememberPosition: true,
     hotkey: 'Alt+Space',
     motionExpand: 460,
@@ -867,19 +866,7 @@
       txt.appendChild(em);
     }
     txt.addEventListener('dblclick', (e) => { e.stopPropagation(); startEdit(t, body); });
-
-    // 默认标签「今天」不重复展示，只在有自定义标签时给一行元信息
-    if (t.tag && t.tag !== '今天') {
-      const meta = document.createElement('div');
-      meta.className = 'row-meta';
-      const tag = document.createElement('span');
-      tag.className = 'tag';
-      tag.textContent = t.tag;
-      meta.appendChild(tag);
-      body.append(txt, meta);
-    } else {
-      body.append(txt);
-    }
+    body.append(txt);
   }
 
   function render() {
@@ -1308,6 +1295,11 @@
       reflectSettings();
       renderComposerDue();
       $('#storePath').textContent = view.storeFile || '%APPDATA%\\StickyTodo\\tasks.json';
+      // 版本号由主进程从 package.json 读来：页脚与设置页标题各显示一份
+      if (view.version) {
+        $('#verFooter').textContent = 'STICKY · v' + view.version;
+        $('#verSheet').textContent = 'v' + view.version;
+      }
       render();
       booted = true;
       if (data.notice) showNotice(data.notice);

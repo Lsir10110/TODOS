@@ -7,7 +7,7 @@ Electron + 原生 HTML/CSS/JS，无框架、无网络请求，数据只落在本
 
 ## 快速开始
 
-**用安装版（推荐）**：运行 `app/release/sticky-todo-setup-0.1.7.exe`，装完从开始菜单启动；
+**用安装版（推荐）**：运行 `app/release/sticky-todo-setup-0.2.3.exe`，装完从开始菜单启动；
 启动到窗口约 **0.6–1.5 s**。绿色版 `sticky-todo.exe` 也能用，但它是自解压单文件，
 **每次启动都要先解出 ~106 MB**，首次启动 10 s 以上——慢是分发方式造成的，不是应用本身。
 
@@ -15,7 +15,7 @@ Electron + 原生 HTML/CSS/JS，无框架、无网络请求，数据只落在本
 cd app
 npm.cmd install         # 首次（PowerShell 下 npm.ps1 可能被执行策略拦截）
 npm.cmd start           # 开发运行
-npm.cmd run dist:nsis   # 打安装包 → app/dist/sticky-todo-setup-0.1.7.exe
+npm.cmd run dist:nsis   # 打安装包 → app/dist/sticky-todo-setup-<版本号>.exe
 npm.cmd run dist:portable  # 打绿色单文件 → app/dist/sticky-todo.exe（启动慢）
 ```
 

@@ -21,7 +21,6 @@
   --radius-pill:26px;
   --radius-orb:28px;
   --radius-rail:9px;
-  --dur:.42s;
   --ease:cubic-bezier(.22,1,.36,1);
 }
 
@@ -56,7 +55,6 @@ body.shot{background:linear-gradient(155deg,#dfe8fa 0%,#e8e3f6 45%,#f7e2ec 100%)
     inset -1px -1px 0 rgba(43,51,70,.06),
     0 28px 60px -24px rgba(58,74,110,.42),
     0 2px 10px rgba(58,74,110,.08);
-  transition:border-radius .32s var(--ease);
 }
 
 /* 噪点 */
@@ -179,8 +177,6 @@ header{
              0 0 0 3px color-mix(in srgb,var(--accent) 10%,transparent);
   user-select:text;-webkit-user-select:text;
 }
-.row-meta{display:flex;gap:6px;align-items:center;margin-top:3px;font-size:10px;color:var(--ink-3)}
-.tag{padding:1.5px 6px;border-radius:5px;background:rgba(255,255,255,.6);border:1px solid rgba(255,255,255,.8)}
 
 .due-chip{
   flex:none;margin-top:2px;font:inherit;font-size:9.5px;line-height:1;
@@ -529,10 +525,6 @@ body.rail-dragging .floater{transition:none}
 }
 .sw-track.on{background:var(--accent)}
 .sw-track.on::after{transform:translateX(15px)}
-.mini-ok{
-  font-size:9px;color:var(--ink-3);border:1px solid rgba(43,51,70,.12);
-  border-radius:5px;padding:1.5px 6px;flex:none;letter-spacing:.04em;
-}
 
 .kv{display:flex;justify-content:space-between;font-size:10.5px;color:var(--ink-3);padding:5px 0}
 kbd{

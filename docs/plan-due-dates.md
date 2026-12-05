@@ -180,7 +180,6 @@
 | `due` | 本地日期字符串 `YYYY-MM-DD`；只用 string 比较，避免时区/夏令时坑 |
 | `due` 清洗 | 非法/缺失 → 迁移当天（旧数据）；导入时非法 → 今天 |
 | `archived[].due` | 完成时把原 `due` 快照进归档，供"今日完成度"和回看使用 |
-| `tag` | 保留现状：自定义标签继续显示，默认"今天"不再单独渲染 |
 | 导入 v1 | 无 `due` 的任务按导入当天补；归档补 `due: null` |
 | 导出 | `{ app, kind:'todo-list', version:2, exportedAt, tasks, archived }`；仍兼容读取 v1 文件 |
 

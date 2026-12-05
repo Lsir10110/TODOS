@@ -17,7 +17,7 @@ npm.cmd start
 打包：
 
 ```powershell
-npm.cmd run dist:nsis      # 安装版（推荐）→ app/dist/sticky-todo-setup-0.1.7.exe
+npm.cmd run dist:nsis      # 安装版（推荐）→ app/dist/sticky-todo-setup-<版本号>.exe
 npm.cmd run dist:portable  # 绿色单文件 → app/dist/sticky-todo.exe（每次启动自解压，慢）
 ```
 
@@ -103,7 +103,7 @@ npm.cmd run dist:portable  # 绿色单文件 → app/dist/sticky-todo.exe（每�
   "tasks":    [{ "id": "…", "text": "整理会议纪要", "p": 1, "due": "2026-11-29", "at": 1732700000000 }],
   "archived": [{ "id": "…", "text": "回复邮件",     "p": 0, "due": null, "doneAt": 1732690000000 }],
   "settings": { "mode": "pill", "theme": "mist", "glass": 88, "alwaysOnTop": true,
-                "showInTaskbar": false, "rememberPosition": true,
+                "rememberPosition": true,
                 "bounds": { "x": 1580, "y": 72 }, "collapsed": false }
 }
 ```
@@ -164,7 +164,7 @@ app/
 
 - 玻璃是 CSS 贴片，不会模糊桌面；深色壁纸下建议把浓度调高（默认 88%）。
 - 窗口用了 `type:'toolbar'`：这是为了绕开 Windows 对普通窗口约 30px 的最小宽度限制，
-  让 12px 边缘条能真的做到 12px；代价是窗口不出现在 Alt+Tab 里（浮窗场景正好）。
+  让 12px 边缘条能真的做到 12px；代价是窗口不出现在任务栏和 Alt+Tab 里（浮窗场景正好，没有开关）。
 - 全局热键支持录制，但只接受「修饰键 + 字母 / 数字 / F1–F24」；与系统/输入法硬冲突的组合会被拒绝并保留旧键。
 - 开机自启只在打包后的 exe 里生效；便携版会把登录项指向原始 exe（`PORTABLE_EXECUTABLE_FILE`），而不是每次解压出来的临时副本。
 - 系统通知受 Windows「通知 / 专注助手」设置影响；被系统静音时不会弹出，但归档逻辑不受影响。

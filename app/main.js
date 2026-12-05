@@ -83,7 +83,6 @@ const DEFAULTS = {
     theme: 'mist',
     glass: 88,                // 玻璃浓度：真实环境默认 88%
     alwaysOnTop: true,
-    showInTaskbar: false,
     rememberPosition: true,
     bounds: null,             // 展开态矩形 {x,y}
     collapsed: false,
@@ -168,6 +167,8 @@ function parseStore(data) {
     delete settings.nativeGlassOn;
     delete settings.nativeGlass;
     delete settings.glassCornersFix;
+    // 「不进任务栏」设置已移除（toolbar 窗口本来就进不了任务栏）：清掉老 store 里的残留
+    delete settings.showInTaskbar;
     // 边缘条停靠状态兜底
     settings.railSide = settings.railSide === 'left' ? 'left' : 'right';
     settings.railRatio = Math.max(0, Math.min(1, Number(settings.railRatio)));
@@ -530,6 +531,7 @@ function statePayload() {
       bounce: s.motionBounce
     },
     railShell: store ? railShellInExpanded() : null,
+    version: app.getVersion(),  // 页脚与设置页显示的版本号，只认 package.json
     dataDir: APP_DIR,
     storeFile: STORE_FILE
   };
@@ -662,7 +664,7 @@ function createWindow() {
     maximizable: false,
     minimizable: false,
     fullscreenable: false,
-    skipTaskbar: !store.settings.showInTaskbar,
+    skipTaskbar: true,
     alwaysOnTop: !!store.settings.alwaysOnTop,
     backgroundColor: '#00000000',
     show: false,
@@ -887,7 +889,7 @@ function createWindow() {
         };
         try {
           const run = (code) => win.webContents.executeJavaScript(code);
-          if (win.getBounds().width !== EXPANDED.w) {
+          if (win.getBounds().width !== EXPANDED.width) {
             await run("window.api.collapse({collapsed:false})");
             await sleep(750);
           }
@@ -1570,10 +1572,6 @@ ipcMain.handle('store:save', (e, payload) => {
     if (typeof s.alwaysOnTop === 'boolean' && s.alwaysOnTop !== store.settings.alwaysOnTop) {
       store.settings.alwaysOnTop = s.alwaysOnTop;
       if (win) win.setAlwaysOnTop(s.alwaysOnTop, s.alwaysOnTop ? 'floating' : 'normal');
-    }
-    if (typeof s.showInTaskbar === 'boolean' && s.showInTaskbar !== store.settings.showInTaskbar) {
-      store.settings.showInTaskbar = s.showInTaskbar;
-      if (win) win.setSkipTaskbar(!s.showInTaskbar);
     }
     if (typeof s.rememberPosition === 'boolean') store.settings.rememberPosition = s.rememberPosition;
     if (s.motionExpand != null) store.settings.motionExpand = clampNumber(s.motionExpand, 240, 900, 460);
