@@ -21,7 +21,7 @@ module.exports.install = function install(ctx) {
     readStore, writeStoreNow, test, normalizeList, sanitizeList, readImportFile, IMPORT_MAX_BYTES,
     rememberedDialogDir, exportDefaultPath,
     applyHotkey, registerAccel, applyAutostart, shouldNotifyAllDone,
-    clampNumber, zetaFromBounce, setCollapsed, setMode
+    normalizeAppearance, clampNumber, zetaFromBounce, setCollapsed, setMode
   } = ctx;
 
   if (process.env.STICKY_SMOKE === '1') {
@@ -362,6 +362,10 @@ module.exports.install = function install(ctx) {
             check('autostart-dev-unsupported', as.ok === false && as.supported === false && !!as.error);
           }
           check('notify-default', store.settings.notifyAllDone === true);
+          check('appearance-normalize',
+            normalizeAppearance('sepia') === 'system' &&
+            normalizeAppearance('dark') === 'dark' &&
+            ['system', 'light', 'dark'].includes(store.settings.appearance));
           // 「全部完成」只认勾选完成：删除最后一条（不带 reason）不触发
           check('notify-reason',
             shouldNotifyAllDone('finish', 1, 0) === true &&
@@ -511,6 +515,34 @@ module.exports.install = function install(ctx) {
             return !!(saved && restored);
           })()`);
           console.log('[uitest] motion settings', motionOk);
+          // 外观：三张卡能切 data-appearance 并落盘；最后回到跟随系统
+          const appearanceOk = await run(`(async () => {
+            const cards = Array.from(document.querySelectorAll('#appearanceCards .appearance-card'));
+            if (cards.length !== 3) return false;
+            const pick = async (v) => {
+              const card = cards.find((c) => c.dataset.appearance === v);
+              if (!card) return false;
+              card.click();
+              await new Promise((r) => setTimeout(r, 260));
+              const st = await window.api.load();
+              const shown = document.documentElement.dataset.appearance;
+              const rightValue = v === 'system'
+                ? (shown === 'light' || shown === 'dark')
+                : shown === v;
+              const roving = cards.every((c) => c.tabIndex === (c === card ? 0 : -1));
+              return rightValue && roving &&
+                card.classList.contains('on') &&
+                card.getAttribute('aria-checked') === 'true' &&
+                st.settings.appearance === v;
+            };
+            const darkOk = await pick('dark');
+            const darkValue = document.documentElement.dataset.appearance;
+            const lightOk = await pick('light');
+            const lightValue = document.documentElement.dataset.appearance;
+            const systemOk = await pick('system');
+            return !!(darkOk && darkValue === 'dark' && lightOk && lightValue === 'light' && systemOk);
+          })()`);
+          console.log('[uitest] appearance', appearanceOk);
           // 输入框右侧「回车」按钮：填内容后点击应新增并清空
           const enterOk = await run(`(async () => {
             const input = document.getElementById('input');
@@ -750,7 +782,7 @@ module.exports.install = function install(ctx) {
           const writeOk = w1 === false && w2 === false && /保存失败/.test(warnShown.toast) && /重试/.test(warnShown.warn) &&
             warnCleared === 'hidden' && toastAfter === '数据已保存';
           const cursorOk = cursor.length === 2 && cursor.every((c) => c === 'pointer');
-          const flags = { a11yOpenOk, a11yClosedOk, sheetClosed, cursorOk, hotkeyOk, autostartOk, motionOk, enterOk, dueOk, lockOk, writeOk };
+          const flags = { a11yOpenOk, a11yClosedOk, sheetClosed, cursorOk, hotkeyOk, autostartOk, motionOk, appearanceOk, enterOk, dueOk, lockOk, writeOk };
           console.log('[uitest] flags', JSON.stringify(flags));
           console.log(Object.values(flags).every(Boolean) ? 'UITEST_PASS' : 'UITEST_FAIL');
         } catch (err) {

@@ -5,6 +5,7 @@
 <meta http-equiv="Content-Security-Policy"
       content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>便签 TODO</title>
+<script src="theme-boot.js"></script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-shape="pill">
@@ -160,6 +161,16 @@
       <div class="sec">
         <h5>主题色</h5>
         <div class="swatches" id="swatches"></div>
+      </div>
+
+      <div class="sec">
+        <h5>外观</h5>
+        <div class="appearance-grid" id="appearanceCards" role="radiogroup" aria-label="外观">
+          <button class="appearance-card on" data-appearance="system" role="radio" aria-checked="true" tabindex="0">跟随系统</button>
+          <button class="appearance-card" data-appearance="light" role="radio" aria-checked="false" tabindex="-1">浅色</button>
+          <button class="appearance-card" data-appearance="dark" role="radio" aria-checked="false" tabindex="-1">深色</button>
+        </div>
+        <p class="sec-note">跟随系统会随 Windows 的浅色/深色模式切换；深色仍保留当前主题色。</p>
       </div>
 
       <div class="sec">

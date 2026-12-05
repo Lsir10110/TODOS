@@ -10,15 +10,16 @@
   const $$ = (s) => Array.from(document.querySelectorAll(s));
 
   const THEMES = [
-    { id: 'mist',   name: '雾蓝', accent: '#5b7cfa', tint: '255,255,255' },
-    { id: 'sakura', name: '樱粉', accent: '#d9779b', tint: '255,251,253' },
-    { id: 'mint',   name: '薄荷', accent: '#3fa38c', tint: '250,255,253' },
-    { id: 'sand',   name: '沙金', accent: '#b98537', tint: '255,250,240' }
+    { id: 'mist',   name: '雾蓝', accent: '#5b7cfa', tint: '255,255,255', tintDark: '43,48,62' },
+    { id: 'sakura', name: '樱粉', accent: '#d9779b', tint: '255,251,253', tintDark: '52,40,50' },
+    { id: 'mint',   name: '薄荷', accent: '#3fa38c', tint: '250,255,253', tintDark: '36,50,48' },
+    { id: 'sand',   name: '沙金', accent: '#b98537', tint: '255,250,240', tintDark: '52,46,38' }
   ];
 
   const DEFAULTS = {
     mode: 'pill',
     theme: 'mist',
+    appearance: 'system',
     glass: 88,
     alwaysOnTop: true,
     rememberPosition: true,
@@ -255,12 +256,53 @@
   }
 
   /* ---------------- 外观 ---------------- */
+  // 外观是"浅色/深色"这一维，和主题色（强调色 id）分开；system 时跟随系统。
+  const APPEARANCES = ['system', 'light', 'dark'];
+  const APPEARANCE_MEDIA = window.matchMedia
+    ? window.matchMedia('(prefers-color-scheme: dark)')
+    : null;
+
+  function normalizeAppearance(v) {
+    return APPEARANCES.includes(v) ? v : 'system';
+  }
+
+  function systemAppearance() {
+    return APPEARANCE_MEDIA && APPEARANCE_MEDIA.matches ? 'dark' : 'light';
+  }
+
+  function effectiveAppearance(v) {
+    const value = normalizeAppearance(v);
+    return value === 'system' ? systemAppearance() : value;
+  }
+
+  function applyAppearance(v) {
+    const value = normalizeAppearance(v);
+    S.settings.appearance = value;
+    // 只给根元素一个有效值：CSS 用 html[data-appearance="dark"] 覆盖令牌
+    document.documentElement.dataset.appearance = effectiveAppearance(value);
+    $$('#appearanceCards .appearance-card').forEach((b) => {
+      const on = b.dataset.appearance === value;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
+    });
+  }
+
+  if (APPEARANCE_MEDIA) {
+    const onChange = () => {
+      if (normalizeAppearance(S.settings.appearance) === 'system') applyAppearance('system');
+    };
+    if (APPEARANCE_MEDIA.addEventListener) APPEARANCE_MEDIA.addEventListener('change', onChange);
+    else if (APPEARANCE_MEDIA.addListener) APPEARANCE_MEDIA.addListener(onChange);
+  }
+
   function applyTheme(id) {
     const t = THEMES.find((x) => x.id === id) || THEMES[0];
     S.settings.theme = t.id;
     const root = document.documentElement.style;
     root.setProperty('--accent', t.accent);
-    root.setProperty('--gt', t.tint);
+    root.setProperty('--tint', t.tint);
+    root.setProperty('--tint-dark', t.tintDark || t.tint);
     root.setProperty('--accent-soft', `rgba(${hexToRgb(t.accent)},.12)`);
     $$('#swatches .sw').forEach((b) => b.classList.toggle('on', b.dataset.theme === t.id));
   }
@@ -293,6 +335,12 @@
       $('#motionBounceVal').textContent = Number(S.settings.motionBounce).toFixed(1) + '%';
     }
     $$('#modeCards .mode-card').forEach((b) => b.classList.toggle('on', b.dataset.mode === S.settings.mode));
+    $$('#appearanceCards .appearance-card').forEach((b) => {
+      const on = b.dataset.appearance === normalizeAppearance(S.settings.appearance);
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
+    });
     $$('.sw-track').forEach((b) => {
       const k = b.dataset.switch;
       b.classList.toggle('on', !!S.settings[k]);
@@ -1159,6 +1207,26 @@
       card.addEventListener('click', () => chooseMode(card.dataset.mode));
     });
 
+    // 外观：点了立即生效；system 继续监听系统深浅变化。方向键按 radiogroup 习惯切换。
+    const appCards = $$('#appearanceCards .appearance-card');
+    appCards.forEach((card, i) => {
+      card.addEventListener('click', () => {
+        applyAppearance(card.dataset.appearance);
+        persist();
+      });
+      card.addEventListener('keydown', (e) => {
+        let next = null;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = appCards[(i + 1) % appCards.length];
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = appCards[(i - 1 + appCards.length) % appCards.length];
+        else if (e.key === 'Home') next = appCards[0];
+        else if (e.key === 'End') next = appCards[appCards.length - 1];
+        if (!next) return;
+        e.preventDefault();
+        next.focus();
+        next.click();
+      });
+    });
+
     // 浓度：拖动只改视觉，松手才落盘
     const range = $('#glassRange');
     range.addEventListener('input', () => applyGlass(range.value));
@@ -1305,6 +1373,7 @@
   async function boot() {
     buildSwatches();
     bind();
+    applyAppearance(S.settings.appearance);
 
     if (!api) {
       toast('preload 未加载：窗口能力不可用');
@@ -1325,6 +1394,7 @@
       document.body.classList.toggle('is-collapsed', !!view.collapsed);
 
       applyTheme(S.settings.theme);
+      applyAppearance(S.settings.appearance);
       applyGlass(S.settings.glass);
       reflectSettings();
       renderComposerDue();

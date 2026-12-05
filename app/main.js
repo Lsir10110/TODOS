@@ -15,7 +15,7 @@
 
 const {
   app, BrowserWindow, ipcMain, Tray, Menu, globalShortcut, Notification,
-  nativeImage, screen, shell, desktopCapturer, dialog, session
+  nativeImage, screen, shell, desktopCapturer, dialog, session, nativeTheme
 } = require('electron');
 const fs = require('fs');
 const path = require('path');
@@ -38,6 +38,14 @@ app.setPath('userData', PROFILE_DIR);
 const STORE_FILE = path.join(APP_DIR, 'tasks.json');
 
 const FALLBACK_HOTKEY = 'Control+Alt+Space';  // 用户热键被占用时的兜底
+const APPEARANCES = ['system', 'light', 'dark'];
+function normalizeAppearance(v) {
+  return APPEARANCES.includes(v) ? v : 'system';
+}
+// 让原生菜单/对话框和 prefers-color-scheme 跟随应用内的外观设置
+function applyNativeAppearance(v) {
+  try { nativeTheme.themeSource = normalizeAppearance(v); } catch (_) { /* ignore */ }
+}
 let hotkeyRegistered = false;
 const APP_USER_MODEL_ID = 'com.local.stickytodo';
 const AUTOSTART_ARG = '--autostart';          // 开机自启时附加参数：静默启动、不抢焦点
@@ -50,6 +58,7 @@ const DEFAULTS = {
   settings: {
     mode: 'pill',
     theme: 'mist',
+    appearance: 'system',     // 浅色/深色：system / light / dark
     glass: 88,                // 玻璃浓度：真实环境默认 88%
     alwaysOnTop: true,
     rememberPosition: true,
@@ -145,6 +154,7 @@ function parseStore(data) {
     settings.hotkey = typeof settings.hotkey === 'string' && settings.hotkey.trim()
       ? settings.hotkey.trim().slice(0, 60)
       : FALLBACK_HOTKEY;
+    settings.appearance = normalizeAppearance(settings.appearance);
     settings.autostart = !!settings.autostart;
     settings.notifyAllDone = settings.notifyAllDone !== false;
     // 动效参数：时长 240–900 / 180–700，回弹 0–2.5%
@@ -691,6 +701,7 @@ function createWindow() {
   win.webContents.on('did-finish-load', () => { rendererReady = true; });
 
   const query = {};
+  query.appearance = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
   if (process.env.STICKY_PERF === '1') query.perf = '1';
   if (process.env.STICKY_MOTION2 !== '0') query.motion2 = '1';
   if (process.env.STICKY_M2_SLOW) query.slow = String(process.env.STICKY_M2_SLOW);
@@ -994,6 +1005,13 @@ ipc.handle('store:save', (payload) => {
     const s = payload.settings;
     if (MODES.includes(s.mode)) mode = s.mode;
     if (typeof s.theme === 'string') store.settings.theme = s.theme;
+    if (typeof s.appearance === 'string') {
+      const next = normalizeAppearance(s.appearance);
+      if (next !== store.settings.appearance) {
+        store.settings.appearance = next;
+        applyNativeAppearance(next);
+      }
+    }
     if (typeof s.glass === 'number') store.settings.glass = Math.max(0, Math.min(100, s.glass));
     if (typeof s.alwaysOnTop === 'boolean' && s.alwaysOnTop !== store.settings.alwaysOnTop) {
       store.settings.alwaysOnTop = s.alwaysOnTop;
@@ -1346,7 +1364,7 @@ function devContext() {
     normalizeList, sanitizeList, rememberedDialogDir, exportDefaultPath,
     readImportFile, IMPORT_MAX_BYTES,
     applyHotkey, registerAccel, applyAutostart, autostartInfo,
-    shouldNotifyAllDone, clampNumber, zetaFromBounce,
+    shouldNotifyAllDone, normalizeAppearance, clampNumber, zetaFromBounce,
     setCollapsed, setMode, autoStarted, toggleWindow,
     trayPick: trayPickMode,
     quit: quitNow, flush: flushWrite
@@ -1365,6 +1383,8 @@ if (!gotLock) {
     // Windows 通知需要显式 AppUserModelID，否则 toast 会被系统忽略
     try { app.setAppUserModelId(APP_USER_MODEL_ID); } catch (e) { /* ignore */ }
     store = await readStore();
+    // 先定原生外观，再建窗口：深色模式首帧就不会先闪一下浅色
+    applyNativeAppearance(store.settings.appearance);
     // 启动后先算"有待写的改动"：和以前一样，即使什么都不改，退出时也会把
     // 整理过的数据写回去（例如把 v1 文件升级成 v2）
     writeDirty = true;

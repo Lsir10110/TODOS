@@ -40,7 +40,9 @@
   --toast-bg:rgba(35,42,58,.92);
   --toast-ink:#fff;
 
-  --gt:255,255,255;      /* 玻璃基色，随主题走 */
+  --tint:255,255,255;    /* 浅色玻璃基色，JS 按主题色写入 */
+  --tint-dark:43,48,62;  /* 深色玻璃基色，JS 按主题色写入 */
+  --gt:var(--tint);      /* 实际玻璃基色：深色主题切到 --tint-dark */
   --ga:.88;              /* 顶部 alpha（JS 按浓度写入） */
   --gb:.76;              /* 底部 alpha */
 
@@ -49,6 +51,39 @@
   --radius-orb:28px;
   --radius-rail:9px;
   --ease:cubic-bezier(.22,1,.36,1);
+}
+
+/* 深色主题：只覆盖令牌，组件规则不动。浅色下这段完全不生效。 */
+html[data-appearance="dark"]{
+  color-scheme:dark;
+  --ink:#e6eaf2;
+  --ink-2:#b7c0d0;
+  --ink-3:#8b96aa;
+  --ink-4:#5f6a7e;
+  --ink-rgb:230,236,245;
+  --paper-rgb:38,43,56;
+  --hi-rgb:120,132,152;
+  --shade-rgb:0,0,0;
+  --shadow-rgb:0,0,0;
+  --shadow-2-rgb:0,0,0;
+  --thumb:#e8edf7;
+  --tag:#e0a070;
+  --tag-border:rgba(224,160,112,.34);
+  --danger:#f08a8a;
+  --danger-bg:rgba(240,138,138,.16);
+  --danger-bg-strong:rgba(240,138,138,.24);
+  --warn:#e0b060;
+  --warn-2:#e0b060;
+  --warn-bg:rgba(224,176,96,.12);
+  --warn-bg-2:rgba(224,176,96,.14);
+  --warn-border:rgba(224,176,96,.30);
+  --sheet-bg:linear-gradient(180deg,#202532,#1b1f2b);
+  --pop-bg:linear-gradient(160deg,#252b3a 0%,#1f2431 100%);
+  --shot-bg:linear-gradient(155deg,#1a2030 0%,#221f30 45%,#2a1f29 100%);
+  --solid-floater:#232838;
+  --toast-bg:rgba(12,16,24,.94);
+  --toast-ink:#f2f5fb;
+  --gt:var(--tint-dark);
 }
 
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -519,6 +554,20 @@ body.rail-dragging .floater{transition:none}
 .sw:hover{transform:scale(1.08)}
 .sw.on{border-color:var(--thumb);box-shadow:0 0 0 2px var(--accent)}
 .sw span{position:absolute;inset:3px;border-radius:50%;background:var(--c)}
+
+/* 外观：跟随系统 / 浅色 / 深色 */
+.appearance-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.appearance-card{
+  font:inherit;font-size:10.5px;padding:8px 4px;border-radius:9px;cursor:pointer;
+  border:1px solid rgba(var(--ink-rgb),.09);background:rgba(var(--paper-rgb),.65);
+  color:var(--ink-2);transition:background .16s ease,border-color .16s ease,color .16s ease;
+}
+.appearance-card:hover{border-color:color-mix(in srgb,var(--accent) 40%,transparent);background:rgb(var(--paper-rgb));color:var(--ink)}
+.appearance-card.on{
+  border-color:var(--accent);color:var(--accent);
+  background:color-mix(in srgb,var(--accent) 8%,transparent);
+  box-shadow:0 0 0 1px var(--accent) inset;
+}
 
 /* 浓度滑杆 */
 .slider-row{display:flex;align-items:center;gap:10px;margin-top:2px}
