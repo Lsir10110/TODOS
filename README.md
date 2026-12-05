@@ -3,6 +3,8 @@
 桌面角落的待办小条：平时收成一个药丸 / 圆钮 / 边缘条，点一下展开；勾选完成即归档，不再占列表。
 Electron + 原生 HTML/CSS/JS，无框架、无网络请求，数据只落在本地。
 
+[![CI](https://github.com/Lsir10110/TODOS/actions/workflows/ci.yml/badge.svg)](https://github.com/Lsir10110/TODOS/actions/workflows/ci.yml)
+
 ![四种形态](shots/preview.png)
 
 ## 快速开始
@@ -25,6 +27,7 @@ npm.cmd run dist:portable  # 打绿色单文件 → app/dist/sticky-todo.exe（�
 
 ```
 app/             Electron 应用（main.js / preload.js / renderer/）
+.github/         GitHub Actions：ESLint + 单测
 designs/         早期四套设计原型（a-glass / b-paper / c-capsule / d-rail / v1.html）
 index.html       设计对比页：四方案 iframe 预览 + 对比表 + 设计规律
 docs/            design-v1.md：v1 方案；fly-island-research.md：Fly Island 调研与 Rust 重写评估
@@ -42,7 +45,7 @@ shots/           实机截图与预览合成脚本（poster.html / poster.js）
 ## 当前状态
 
 - 已完成：透明置顶窗、三形态收起/展开与位置换算、边缘条上下拖动/跨中线换边、勾选归档动画、归档撤回、托盘、全局热键（可录制、冲突回滚）、主题/浓度、外观（跟随系统 / 浅色 / 深色）、原子写 + 每日备份、清单导入/导出（JSON v2，按 id 去重合并、记住上次目录）、截止日期（输入框/行内日期胶囊、改期、v1 迁移）、任务文字可双击编辑、删除可撤销、落盘失败自动重试与退出保护、开机自启（静默进托盘）、全部完成提醒、多尺寸图标与托盘线稿、设置/归档面板真模态（inert + ARIA + 焦点还原）、尊重系统「减少动态效果」、托盘切换收起形态与 MOTION2 同步。
-- 进行中：v0.3.0 截止日期与逾期管理（M1 数据层、M2 日期交互已完成，M3 排序/逾期视图待开发，见 [docs/plan-due-dates.md](docs/plan-due-dates.md)）；P3 剩余 CI/lint 与归档面板懒渲染。
+- 进行中：v0.3.0 截止日期与逾期管理（M1 数据层、M2 日期交互已完成，M3 排序/逾期视图待开发，见 [docs/plan-due-dates.md](docs/plan-due-dates.md)）；P3 剩余归档面板懒渲染；CI（ESLint + 单测）已接入。
 - 玻璃：纯 CSS 半透明白卡（30px 连续圆角干净）。原生亚克力曾实现，但 Windows 材质不随圆角裁切、四角露直角，已从代码移除，调研结论留在 `docs/design-v1.md` §7.3 作为后续实验项。
 - 后续：多语言、通知增强、原生玻璃实验（详见 `docs/fly-island-research.md`）。
 

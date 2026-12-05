@@ -20,6 +20,12 @@ npm.cmd start
 npm.cmd test             # = node --test "test/*.test.js"，改了 shared/ 或导入合并逻辑后跑一下
 ```
 
+静态检查（ESLint 10，配置在 `eslint.config.js`；CI 会同时跑 lint 和单测）：
+
+```powershell
+npm.cmd run lint
+```
+
 打包：
 
 ```powershell
@@ -153,6 +159,7 @@ app/
 ├─ scripts/      dist.js 打包、make-icons.js 图标
 ├─ dev/          hooks.js：开发自检钩子（下表的 SMOKE / SELFTEST / UITEST / SHOT 等）
 ├─ assets/       icon.png / icon.ico / tray-16/32.png
+├─ eslint.config.js  ESLint flat config（Node / 浏览器两套 globals）
 └─ package.json
 ```
 

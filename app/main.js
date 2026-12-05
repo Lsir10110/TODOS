@@ -15,7 +15,7 @@
 
 const {
   app, BrowserWindow, ipcMain, Tray, Menu, globalShortcut, Notification,
-  nativeImage, screen, shell, desktopCapturer, dialog, session, nativeTheme
+  nativeImage, screen, shell, dialog, session, nativeTheme
 } = require('electron');
 const fs = require('fs');
 const path = require('path');
