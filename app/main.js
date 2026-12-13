@@ -100,6 +100,7 @@ let reducedMotion = false;   // 系统「减少动态效果」：窗口补间直
 let trayPending = null;      // 托盘形态命令等待渲染层完成：{ mode, at }
 let trayTimer = null;
 let animTimer = null;
+let peekWatchTimer = null;   // 边缘条探头兜底轮询：pointerleave 丢失时主动缩回
 let dragState = null;
 let railDragging = false;
 let sessionBounds = null;   // 本次运行的展开态位置（关掉"记住位置"时只活在内存里）
@@ -795,6 +796,7 @@ function createWindow() {
 /* ---------------- 收起 / 展开 / 换形态 ---------------- */
 function setCollapsed(next, nextMode, opts) {
   if (!win || win.isDestroyed()) return;
+  clearPeekWatch();
   const m = MODES.includes(nextMode) ? nextMode : mode;
   const instant = !!(opts && opts.instant);
 
@@ -824,6 +826,7 @@ function setCollapsed(next, nextMode, opts) {
 
 function setMode(nextMode, opts) {
   if (!MODES.includes(nextMode)) return;
+  clearPeekWatch();
   mode = nextMode;
   store.settings.mode = mode;
   if (collapsed && win && !win.isDestroyed()) {
@@ -1317,9 +1320,45 @@ ipc.handle('motion2:end', (payload) => {
   return statePayload();
 });
 
+function clearPeekWatch() {
+  if (peekWatchTimer) {
+    clearInterval(peekWatchTimer);
+    peekWatchTimer = null;
+  }
+}
+
+/* 透明窗口偶尔收不到 pointerleave：进入探头后由主进程看光标，离开就主动缩回 12px。
+   轮询很轻（150ms、只在探头期间跑），比窗口卡在 36px 更可控。 */
+function startPeekWatch() {
+  clearPeekWatch();
+  peekWatchTimer = setInterval(() => {
+    if (!win || win.isDestroyed() || !win.isVisible() || !collapsed || mode !== 'rail' || railDragging) {
+      clearPeekWatch();
+      return;
+    }
+    const b = win.getBounds();
+    const p = screen.getCursorScreenPoint();
+    const near = p.x >= b.x - 4 && p.x <= b.x + b.width + 4 &&
+      p.y >= b.y - 4 && p.y <= b.y + b.height + 4;
+    if (near) return;
+    clearPeekWatch();
+    const wa = displayFor(b).workArea;
+    const r = COLLAPSED.rail;
+    const side = store.settings.railSide === 'left' ? 'left' : 'right';
+    win.setBounds({
+      x: Math.round(side === 'left' ? wa.x : wa.x + wa.width - r.width),
+      y: b.y,
+      width: r.width,
+      height: r.height
+    }, false);
+    try { win.webContents.send('app:peek-end'); } catch (_) { /* 窗口正在销毁 */ }
+  }, 150);
+}
+
 ipc.handle('win:peek', (on) => {
   if (!win || win.isDestroyed()) return false;
   if (!collapsed || mode !== 'rail' || railDragging) return false;
+  clearPeekWatch();
   const b = win.getBounds();
   const wa = displayFor(b).workArea;
   const r = COLLAPSED.rail;
@@ -1331,6 +1370,7 @@ ipc.handle('win:peek', (on) => {
     width,
     height: r.height
   }, false);
+  if (on) startPeekWatch();
   return true;
 });
 
@@ -1394,7 +1434,7 @@ ipc.on('win:drag-end', () => {
   commitDragPosition();
 });
 
-ipc.on('win:hide', () => { if (win) win.hide(); });
+ipc.on('win:hide', () => { clearPeekWatch(); if (win) win.hide(); });
 ipc.on('app:quit', () => { isQuitting = true; app.quit(); });
 ipc.on('app:reduced-motion', (on) => { reducedMotion = !!on; });
 ipc.handle('app:reveal-data', () => { ensureDir(); shell.openPath(APP_DIR); return true; });
@@ -1470,6 +1510,7 @@ if (!gotLock) {
   });
 
   app.on('will-quit', () => {
+    clearPeekWatch();
     globalShortcut.unregisterAll();
     flushWrite();
   });

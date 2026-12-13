@@ -746,6 +746,14 @@
       document.body.classList.remove('peeking');
       if (api) api.peek(false);
     });
+    // pointerleave 丢失时主进程会主动缩回并通知；这里只清 UI 状态，不再发 peek(false)
+    if (api && api.onPeekEnd) {
+      api.onPeekEnd(() => {
+        if (dragging) return;
+        peeked = false;
+        document.body.classList.remove('peeking');
+      });
+    }
 
     rail.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;

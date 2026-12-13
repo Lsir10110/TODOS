@@ -38,5 +38,6 @@ contextBridge.exposeInMainWorld('api', {
   onState: (cb) => ipcRenderer.on('win:state', (_e, s) => cb(s)),
   onWriteState: (cb) => ipcRenderer.on('store:write-state', (_e, s) => cb(s)),
   onOpenSettings: (cb) => ipcRenderer.on('app:open-settings', () => cb()),
-  onTrayShape: (cb) => ipcRenderer.on('app:tray-shape', (_e, p) => cb(p))
+  onTrayShape: (cb) => ipcRenderer.on('app:tray-shape', (_e, p) => cb(p)),
+  onPeekEnd: (cb) => ipcRenderer.on('app:peek-end', () => cb())
 });

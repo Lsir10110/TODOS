@@ -732,6 +732,31 @@ module.exports.install = function install(ctx) {
             !a11yClosed.panelInert && !a11yClosed.pillInert &&
             a11yClosed.focus === 'btnOpenSettings' && a11yClosed.expanded === 'false';
           console.log('[uitest] a11y closed', JSON.stringify(a11yClosed));
+          // 面板关闭后测焦点：日期气泡打开→Esc 回按钮；行文字聚焦→Enter 编辑→Esc 回文字
+          const focusOk = await run(`(async () => {
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+            const dueBtn = document.getElementById('btnDue');
+            dueBtn.click();
+            await wait(220);
+            const pop = document.getElementById('duePop');
+            const inPop = pop.contains(document.activeElement);
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+            await wait(180);
+            const dueBack = document.activeElement === dueBtn;
+            const row = document.querySelector('#list .row');
+            const txt = row && row.querySelector('.row-text');
+            if (!txt) return false;
+            txt.focus();
+            txt.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+            await wait(140);
+            const input = row.querySelector('.row-edit');
+            const editIn = !!input && document.activeElement === input;
+            if (input) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+            await wait(180);
+            const back = row.querySelector('.row-text');
+            return !!(inPop && dueBack && editIn && back && document.activeElement === back);
+          })()`);
+          console.log('[uitest] focus', focusOk);
           // 勾选链路与撤回/导入：连点只归档一次、勾后立刻删除不归档、重绘不让已勾的行复活、
           // 撤回保留截止日期（已过期则抬到今天）、导入原样带回日期与创建时间
           const lock = await run(`(async () => {
@@ -835,6 +860,9 @@ module.exports.install = function install(ctx) {
             edit().value = 'UI 回归：已修改';
             key('Enter');
             const unmarked = of(x.id).p === 0 && !rowOf('UI 回归：已修改').querySelector('.em');
+            console.log('[uitest] edit parts', JSON.stringify({
+              opened, keptDraft, cancelled, committed, marked, prefilled, unmarked, textCount: textCount()
+            }));
             const editOk = opened && keptDraft && cancelled && committed && marked && prefilled && unmarked;
             // 7) 删除可撤销：提示条上的「撤销」和 Ctrl+Z 都把它放回原位（id / 截止日期不变）
             const u1 = await add('UI 回归：撤销一', 1);
@@ -896,7 +924,7 @@ module.exports.install = function install(ctx) {
           const writeOk = w1 === false && w2 === false && /保存失败/.test(warnShown.toast) && /重试/.test(warnShown.warn) &&
             warnCleared === 'hidden' && toastAfter === '数据已保存';
           const cursorOk = cursor.length === 2 && cursor.every((c) => c === 'pointer');
-          const flags = { a11yOpenOk, a11yClosedOk, sheetClosed, cursorOk, hotkeyOk, autostartOk, motionOk, appearanceOk, enterOk, dueOk, overdueOk, lockOk, archLazyOk: !!(lock && lock.archLazy), writeOk };
+          const flags = { a11yOpenOk, a11yClosedOk, sheetClosed, cursorOk, hotkeyOk, autostartOk, motionOk, appearanceOk, enterOk, dueOk, focusOk, overdueOk, lockOk, archLazyOk: !!(lock && lock.archLazy), writeOk };
           console.log('[uitest] flags', JSON.stringify(flags));
           console.log(Object.values(flags).every(Boolean) ? 'UITEST_PASS' : 'UITEST_FAIL');
         } catch (err) {
