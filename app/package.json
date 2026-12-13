@@ -4,6 +4,7 @@
   "version": "0.3.0",
   "description": "桌面便签 TODO：A 版玻璃 UI + 药丸 / 圆钮 / 边缘条 三种可切换收起形态",
   "main": "main.js",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "start": "electron .",
@@ -11,6 +12,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test": "node --test \"test/*.test.js\"",
+    "test:e2e": "node scripts/verify-electron.js",
     "dist": "node scripts/dist.js",
     "dist:nsis": "node scripts/dist.js nsis",
     "dist:portable": "node scripts/dist.js portable"
@@ -25,6 +27,7 @@
     },
     "files": [
       "main.js",
+      "main/**/*",
       "preload.js",
       "shared/**/*",
       "renderer/**/*",

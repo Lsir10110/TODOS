@@ -31,7 +31,7 @@
     notifyAllDone: true
   };
 
-  let S = { tasks: [], archived: [], settings: Object.assign({}, DEFAULTS) };
+  const S = { tasks: [], archived: [], settings: Object.assign({}, DEFAULTS) };
   let view = {
     collapsed: false, mode: 'pill', storeFile: '', hotkey: 'Alt+Space', hotkeyOk: true,
     autostart: false, autostartSupported: false,

@@ -59,6 +59,8 @@ shots/           实机截图与预览合成脚本（poster.html / poster.js）
 
 ## 参考与许可
 
+本项目以 [MIT](LICENSE) 协议开源。
+
 实现思路参考了 [juipper/desk-todo](https://github.com/juipper/desk-todo)（MIT）与
 [Onederz/trans-todo](https://github.com/Onederz/trans-todo)（MIT）；两项目均未直接复制代码。
 图标由 `app/scripts/make-icons.js` 生成，不再使用第三方占位图。

@@ -14,13 +14,14 @@ npm.cmd install      # 首次（PowerShell 下 npm.ps1 可能被执行策略拦�
 npm.cmd start
 ```
 
-单测（只测 `shared/` 里的纯函数，用 Node 自带的测试器，不用装任何东西）：
+单测（纯 Node 测试 `shared/` 与 `main/store.js`，用 Node 自带的测试器，不用启动 Electron）：
 
 ```powershell
-npm.cmd test             # = node --test "test/*.test.js"，改了 shared/ 或导入合并逻辑后跑一下
+npm.cmd test             # = node --test "test/*.test.js"
+npm.cmd run test:e2e     # 依次跑 Electron SMOKE / SELFTEST / UITEST（CI Windows 任务也会执行）
 ```
 
-静态检查（ESLint 10，配置在 `eslint.config.js`；CI 会同时跑 lint、单测，并在 Windows 上做一次 NSIS 打包冒烟）：
+静态检查（ESLint 10，配置在 `eslint.config.js`；CI 会同时跑 lint、单测，并在 Windows 上跑 Electron 回归与 NSIS 打包冒烟）：
 
 ```powershell
 npm.cmd run lint
@@ -152,13 +153,14 @@ npm.cmd run dist:portable  # 绿色单文件 → app/dist/sticky-todo.exe（每�
 
 ```
 app/
-├─ main.js       窗口 / 手拖 / 存储 / 托盘 / 热键 / IPC
+├─ main.js       窗口 / 手拖 / 托盘 / 热键 / IPC
+├─ main/         store.js：本地存储（原子写 / 备份 / 重试 / 只读保护）与导入导出校验
 ├─ preload.js    contextBridge → window.api
 ├─ renderer/     index.html + style.css + app.js + theme-boot.js（首帧外观）
 ├─ shared/       主进程与渲染层共用的纯函数：dates.js 日期、tasks.js 任务形状与导入合并、
 │                motion.js 弹簧曲线、geometry.js 窗口几何（CommonJS + window 双导出）
-├─ test/         shared/ 的单测（node --test，不用启动 Electron）
-├─ scripts/      dist.js 打包、make-icons.js 图标
+├─ test/         shared/ 与 main/store.js 的单测（node --test，不用启动 Electron）
+├─ scripts/      dist.js 打包、make-icons.js 图标、verify-electron.js 集成回归入口
 ├─ dev/          hooks.js：开发自检钩子（下表的 SMOKE / SELFTEST / UITEST / SHOT 等）
 ├─ assets/       icon.png / icon.ico / tray-16/32.png
 ├─ eslint.config.js  ESLint flat config（Node / 浏览器两套 globals）
