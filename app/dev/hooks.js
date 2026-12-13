@@ -309,6 +309,24 @@ module.exports.install = function install(ctx) {
           check('import-sanitize',
             san.tasks.length === 2 && san.tasks[0].text === '两个 空格' && san.tasks[0].p === 1 && san.archived.length === 1);
           check('import-due', san.tasks[0].due === '2026-12-05' && san.tasks[1].due === todayForTest && san.archived[0].due === '2026-12-01');
+          // 无 id 的导入项必须生成稳定 id，同一份文件重复导入按 id 去重；归档文件内也要去重
+          const noId = {
+            tasks: [{ text: '无 id 导入', p: 1, due: '2026-12-20', at: 123 }],
+            archived: [{ text: '无 id 归档', due: '2026-12-01', doneAt: 456 }]
+          };
+          const i1 = sanitizeList(noId);
+          const i2 = sanitizeList(noId);
+          const firstImport = TodoTasks.mergeImport([], [], i1);
+          const secondImport = TodoTasks.mergeImport(firstImport.tasks, firstImport.archived, i2);
+          const dupArch = sanitizeList({
+            archived: [
+              { text: '重复归档', due: '2026-12-01', doneAt: 1 },
+              { text: '重复归档', due: '2026-12-01', doneAt: 1 }
+            ]
+          });
+          check('import-idempotent',
+            i1.tasks[0].id === i2.tasks[0].id && i1.archived[0].id === i2.archived[0].id &&
+            firstImport.added === 2 && secondImport.added === 0 && dupArch.archived.length === 1);
           // 目录记忆：存在的目录原样保留；被删掉的目录清空并回退
           const tmpDir = path.join(app.getPath('temp'), 'sticky-dircheck-' + Date.now());
           fs.mkdirSync(tmpDir, { recursive: true });
@@ -333,6 +351,35 @@ module.exports.install = function install(ctx) {
           const rok = await probe();
           check('store-read-ok', !rok.ro && !rok.notice && rok.s.tasks.length === 1 && rok.s.tasks[0].due === '2026-12-20' &&
             rok.s.archived[0].due === '2026-12-01' && rok.s.settings.theme === 'mint');
+          // 记事本保存的 UTF-8 会带 BOM：必须按正常文件读，不能备份成 .corrupt
+          fs.writeFileSync(STORE_FILE, '\uFEFF' + JSON.stringify({
+            version: 2,
+            tasks: [{ id: 'rb', text: '带 BOM', p: 0, due: '2026-12-21', at: 7 }],
+            archived: [],
+            settings: {}
+          }));
+          const rbom = await probe();
+          check('store-read-bom', !rbom.ro && !rbom.notice && rbom.s.tasks.length === 1 &&
+            rbom.s.tasks[0].text === '带 BOM' && test.readFlags().bootWriteNeeded === false);
+          // 旧版本才需要启动后写回；干净 v2 不再空写
+          fs.writeFileSync(STORE_FILE, JSON.stringify({
+            version: 1,
+            tasks: [{ id: 'rv1', text: '旧格式', p: 0, due: '2026-12-22', at: 8 }],
+            archived: [],
+            settings: {}
+          }));
+          const rv1 = await probe();
+          check('store-boot-write-old', !rv1.ro && rv1.s.tasks.length === 1 &&
+            test.readFlags().bootWriteNeeded === true);
+          fs.writeFileSync(STORE_FILE, JSON.stringify({
+            version: 2,
+            tasks: [{ id: 'rv2', text: '新格式', p: 0, due: '2026-12-23', at: 9 }],
+            archived: [],
+            settings: {}
+          }));
+          const rv2 = await probe();
+          check('store-boot-write-clean', !rv2.ro && rv2.s.tasks.length === 1 &&
+            test.readFlags().bootWriteNeeded === false);
           fs.writeFileSync(STORE_FILE, '{"version":2,"tasks":[{"id":"r1"');
           const rbk = await probe();
           check('store-read-corrupt', !rbk.ro && !!rbk.notice && rbk.s.tasks.length === 0 &&
@@ -488,7 +535,13 @@ module.exports.install = function install(ctx) {
             const row = Array.from(document.querySelectorAll('#overdueList .row'))
               .find((r) => r.textContent.includes('UI 回归：逾期'));
             const listed = !!row && /逾期 1 天/.test(row.textContent);
-            row.querySelector('.overdue-actions button').click();
+            // 逾期面板里的「选日期」气泡不能被 sheet 的 inert 锁住
+            row.querySelector('.overdue-pick').click();
+            await new Promise((r) => setTimeout(r, 260));
+            const pop = document.getElementById('duePop');
+            const pickOk = !pop.hidden && !pop.hasAttribute('inert') &&
+              !document.getElementById('overdue').hasAttribute('inert');
+            pop.querySelector('button[data-offset="0"]').click();
             await new Promise((r) => setTimeout(r, 460));
             const task = T.state().tasks.find((x) => x.id === id);
             const inMainAfter = Array.from(document.querySelectorAll('#list .row'))
@@ -496,7 +549,7 @@ module.exports.install = function install(ctx) {
             const moved = !!task && task.due === today && !inMainBefore && inMainAfter;
             document.getElementById('closeOverdue').click();
             await new Promise((r) => setTimeout(r, 420));
-            return listed && badgeOk && moved;
+            return listed && badgeOk && pickOk && moved;
           })()`);
           console.log('[uitest] overdue entry/reschedule', overdueOk);
           await run("document.getElementById('btnOpenSettings').click(); true");

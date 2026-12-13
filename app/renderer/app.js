@@ -72,6 +72,7 @@
   }
   let composerDue = todayStr();
   let dueTarget = null;
+  let dueAnchor = null;
 
   /* 小工具 */
   function uid() {
@@ -132,19 +133,26 @@
   function closeDuePop() {
     const pop = $('#duePop');
     if (pop) pop.hidden = true;
+    if (pop) pop.setAttribute('inert', '');
+    if (dueAnchor) dueAnchor.setAttribute('aria-expanded', 'false');
+    dueAnchor = null;
     dueTarget = null;
   }
 
   function openDuePop(anchor, target) {
     const pop = $('#duePop');
     if (!pop) return;
+    closeDuePop();
     dueTarget = target;
+    dueAnchor = anchor;
     const current = target === 'composer'
       ? composerDue
       : (S.tasks.find((t) => t.id === target.id) || {}).due;
     const due = Dates.cleanDue(current, todayStr());
     $('#dueInput').value = due;
     pop.hidden = false;
+    pop.removeAttribute('inert');
+    anchor.setAttribute('aria-expanded', 'true');
 
     const a = anchor.getBoundingClientRect();
     const f = $('#floater').getBoundingClientRect();
@@ -327,7 +335,11 @@
     root.setProperty('--tint', t.tint);
     root.setProperty('--tint-dark', t.tintDark || t.tint);
     root.setProperty('--accent-soft', `rgba(${hexToRgb(t.accent)},.12)`);
-    $$('#swatches .sw').forEach((b) => b.classList.toggle('on', b.dataset.theme === t.id));
+    $$('#swatches .sw').forEach((b) => {
+      const on = b.dataset.theme === t.id;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
   }
 
   function applyGlass(v) {
@@ -366,7 +378,9 @@
     });
     $$('.sw-track').forEach((b) => {
       const k = b.dataset.switch;
-      b.classList.toggle('on', !!S.settings[k]);
+      const on = !!S.settings[k];
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
     });
     document.body.dataset.shape = S.settings.mode;
     renderHotkey();
@@ -377,9 +391,12 @@
     box.innerHTML = '';
     THEMES.forEach((t) => {
       const b = document.createElement('button');
+      b.type = 'button';
       b.className = 'sw';
       b.dataset.theme = t.id;
       b.title = t.name;
+      b.setAttribute('aria-label', '主题：' + t.name);
+      b.setAttribute('aria-pressed', t.id === S.settings.theme ? 'true' : 'false');
       b.innerHTML = `<span style="--c:${t.accent}"></span>`;
       b.addEventListener('click', () => {
         applyTheme(t.id);
@@ -724,7 +741,8 @@
   }
 
   /* ---------------- 面板 ---------------- */
-  const SHEET_BACKDROP = ['#panel', '#pill', '#orb', '#rail', '#duePop'];
+  // #duePop 是本地气泡，不是模态面板：打开时它必须保持可交互，不能跟着 sheet 一起 inert
+  const SHEET_BACKDROP = ['#panel', '#pill', '#orb', '#rail'];
   let sheetReturnFocus = null;
 
   /* 没有 sheet 打开时，sheet 必须彻底退场：inert 挡住 Tab 与指针，aria-hidden 让读屏跳过；
@@ -934,8 +952,10 @@
     row.className = 'row overdue-row';
 
     const check = document.createElement('button');
+    check.type = 'button';
     check.className = 'check';
     check.title = '完成';
+    check.setAttribute('aria-label', '完成：' + t.text);
     check.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
     check.addEventListener('click', (e) => { e.stopPropagation(); finish(t.id, row); });
 
@@ -959,13 +979,24 @@
     tomorrowBtn.addEventListener('click', () => reschedule(t, Dates.addDays(todayStr(), 1)));
     const pickBtn = document.createElement('button');
     pickBtn.type = 'button';
+    pickBtn.className = 'overdue-pick';
     pickBtn.textContent = '选日期';
-    pickBtn.addEventListener('click', () => openDuePop(pickBtn, { id: t.id }));
+    pickBtn.setAttribute('aria-haspopup', 'dialog');
+    pickBtn.setAttribute('aria-controls', 'duePop');
+    pickBtn.setAttribute('aria-expanded', 'false');
+    pickBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const pop = $('#duePop');
+      if (pop && !pop.hidden && dueTarget && dueTarget.id === t.id) closeDuePop();
+      else openDuePop(pickBtn, { id: t.id });
+    });
     actions.append(todayBtn, tomorrowBtn, pickBtn);
 
     const del = document.createElement('button');
+    del.type = 'button';
     del.className = 'del';
     del.title = '删除';
+    del.setAttribute('aria-label', '删除：' + t.text);
     del.textContent = '×';
     del.addEventListener('click', (e) => { e.stopPropagation(); removeTask(t); });
 
@@ -1083,6 +1114,9 @@
     body.textContent = '';
     const txt = document.createElement('div');
     txt.className = 'row-text';
+    txt.tabIndex = 0;
+    txt.setAttribute('role', 'button');
+    txt.setAttribute('aria-label', '编辑任务：' + t.text);
     txt.title = '双击修改文字';
     txt.textContent = t.text;
     if (t.p) {
@@ -1092,6 +1126,12 @@
       txt.appendChild(em);
     }
     txt.addEventListener('dblclick', (e) => { e.stopPropagation(); startEdit(t, body); });
+    txt.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== 'F2') return;
+      e.preventDefault();
+      e.stopPropagation();
+      startEdit(t, body);
+    });
     body.append(txt);
   }
 
@@ -1141,8 +1181,10 @@
         row.className = 'row';
 
         const check = document.createElement('button');
+        check.type = 'button';
         check.className = 'check';
         check.title = '完成';
+        check.setAttribute('aria-label', '完成：' + t.text);
         check.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
         check.addEventListener('click', (e) => { e.stopPropagation(); finish(t.id, row); });
 
@@ -1153,8 +1195,10 @@
         if (editState && editState.id === t.id) startEdit(t, body, editState.draft());
 
         const del = document.createElement('button');
+        del.type = 'button';
         del.className = 'del';
         del.title = '删除';
+        del.setAttribute('aria-label', '删除：' + t.text);
         del.textContent = '×';
         del.addEventListener('click', (e) => { e.stopPropagation(); removeTask(t); });
 
@@ -1163,9 +1207,14 @@
         due.className = 'due-chip ' + dueState(t.due);
         due.textContent = dueLabel(t.due);
         due.title = '截止 ' + Dates.cleanDue(t.due, today) + '（点击改期）';
+        due.setAttribute('aria-haspopup', 'dialog');
+        due.setAttribute('aria-controls', 'duePop');
+        due.setAttribute('aria-expanded', 'false');
         due.addEventListener('click', (e) => {
           e.stopPropagation();
-          openDuePop(due, { id: t.id });
+          const pop = $('#duePop');
+          if (pop && !pop.hidden && dueTarget && dueTarget.id === t.id) closeDuePop();
+          else openDuePop(due, { id: t.id });
         });
 
         row.append(check, body, due, del);
@@ -1359,7 +1408,8 @@
     document.addEventListener('pointerdown', (e) => {
       const pop = $('#duePop');
       if (!pop || pop.hidden) return;
-      if (pop.contains(e.target) || e.target.closest('#btnDue') || e.target.closest('.due-chip')) return;
+      if (pop.contains(e.target) || e.target.closest('#btnDue') ||
+          e.target.closest('.due-chip') || e.target.closest('.overdue-pick')) return;
       closeDuePop();
     }, true);
     $('#input').addEventListener('keydown', (e) => {
@@ -1450,12 +1500,14 @@
           }
           S.settings.autostart = !!r.autostart;
           btn.classList.toggle('on', !!r.autostart);
+          btn.setAttribute('aria-checked', r.autostart ? 'true' : 'false');
           toast(r.autostart ? '已开启开机自启' : '已关闭开机自启');
           return;
         }
         const val = !S.settings[k];
         S.settings[k] = val;
         btn.classList.toggle('on', val);
+        btn.setAttribute('aria-checked', val ? 'true' : 'false');
         persist();
         if (k === 'rememberPosition') toast(val ? '已开启位置记忆' : '已关闭位置记忆');
         if (k === 'notifyAllDone') toast(val ? '已开启全部完成提醒' : '已关闭全部完成提醒');

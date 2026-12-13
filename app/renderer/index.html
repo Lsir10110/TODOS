@@ -60,8 +60,9 @@
     <div class="composer">
       <button class="plus" id="btnFocus" title="聚焦输入框">＋</button>
       <div class="field">
-        <input id="input" placeholder="添加一件事…" maxlength="80" autocomplete="off" title="回车添加；结尾写 !! 标记重要">
-        <button class="due-btn" id="btnDue" type="button" title="设置截止日期">今天</button>
+        <input id="input" placeholder="添加一件事…" maxlength="200" autocomplete="off" title="回车添加；结尾写 !! 标记重要">
+        <button class="due-btn" id="btnDue" type="button" title="设置截止日期"
+          aria-haspopup="dialog" aria-controls="duePop" aria-expanded="false">今天</button>
         <button class="enter" id="btnAdd" type="button" title="添加（回车）">↵</button>
       </div>
     </div>
@@ -74,7 +75,7 @@
   </div>
 
   <!-- 截止日期气泡：输入框与行内日期胶囊共用 -->
-  <div class="due-pop" id="duePop" hidden>
+  <div class="due-pop" id="duePop" hidden inert>
     <div class="due-pop-title">截止日期</div>
     <div class="due-quick">
       <button type="button" data-offset="0">今天</button>
@@ -209,19 +210,23 @@
         <h5>窗口</h5>
         <div class="switch-row">
           <span>始终置顶<small>关闭后可能被其它窗口盖住</small></span>
-          <button class="sw-track on" data-switch="alwaysOnTop"></button>
+          <button class="sw-track on" type="button" role="switch" aria-checked="true"
+            aria-label="始终置顶" data-switch="alwaysOnTop"></button>
         </div>
         <div class="switch-row">
           <span>记住位置<small>按展开态位置记忆，收起时按锚点推导</small></span>
-          <button class="sw-track on" data-switch="rememberPosition"></button>
+          <button class="sw-track on" type="button" role="switch" aria-checked="true"
+            aria-label="记住位置" data-switch="rememberPosition"></button>
         </div>
         <div class="switch-row">
           <span>开机自启<small>随 Windows 启动，静默进托盘（打包后生效）</small></span>
-          <button class="sw-track" data-switch="autostart"></button>
+          <button class="sw-track" type="button" role="switch" aria-checked="false"
+            aria-label="开机自启" data-switch="autostart"></button>
         </div>
         <div class="switch-row">
           <span>全部完成提醒<small>最后一条待办勾掉时弹一条系统通知</small></span>
-          <button class="sw-track on" data-switch="notifyAllDone"></button>
+          <button class="sw-track on" type="button" role="switch" aria-checked="true"
+            aria-label="全部完成提醒" data-switch="notifyAllDone"></button>
         </div>
       </div>
 

@@ -20,6 +20,7 @@ const {
 const fs = require('fs');
 const path = require('path');
 const url = require('url');
+const crypto = require('crypto');
 const TodoTasks = require('./shared/tasks');
 const TodoDates = require('./shared/dates');
 const { clampNumber, zetaFromBounce, motionParams, springValue } = require('./shared/motion');
@@ -104,6 +105,7 @@ let railDragging = false;
 let sessionBounds = null;   // 本次运行的展开态位置（关掉"记住位置"时只活在内存里）
 let storeReadOnly = false;  // 数据文件读不了 / 来自更高版本：本次运行只读，不落盘
 let storeNotice = null;     // 启动时的数据异常说明，随 store:load 交给渲染层提示
+let bootWriteNeeded = false; // 启动时是否确实需要写回：旧版本迁移、损坏文件重建；干净 v2 不再空写
 
 /* ---------------- 存储 ---------------- */
 function ensureDir() {
@@ -187,6 +189,7 @@ const READ_RETRY_WAIT = 150;
 async function readStore() {
   storeReadOnly = false;
   storeNotice = null;
+  bootWriteNeeded = false;
   const unreadable = (e) => {
     storeReadOnly = true;
     storeNotice = {
@@ -210,8 +213,11 @@ async function readStore() {
     }
   }
   try {
-    const data = JSON.parse(raw);
+    // 记事本等编辑器保存 UTF-8 时会留 BOM；JSON.parse 不认它，别把正常数据误判成损坏
+    const data = JSON.parse(raw.replace(/^\uFEFF/, ''));
     const v = Number(data && data.version);
+    // 只有旧版本/缺版本需要写回；更高版本只读，不能因为 dirty 去碰文件
+    bootWriteNeeded = !Number.isFinite(v) || v < STORE_VERSION;
     if (v > STORE_VERSION) {
       // 比当前版本更新的数据：降级打开会丢字段，只读不落盘
       storeReadOnly = true;
@@ -223,6 +229,7 @@ async function readStore() {
     return parseStore(data);
   } catch (e) {
     // 确实损坏：保留现场再从空数据启动，并告诉用户备份在哪
+    bootWriteNeeded = true;
     const backup = STORE_FILE + '.corrupt-' + Date.now();
     try { fs.copyFileSync(STORE_FILE, backup); } catch (_) { /* ignore */ }
     storeNotice = {
@@ -345,7 +352,7 @@ const testHandles = {
     return { dirty: writeDirty, fails: writeFails, notified: writeNotified, pending: !!writeTimer };
   },
   readFlags() {
-    return { readOnly: storeReadOnly, notice: storeNotice };
+    return { readOnly: storeReadOnly, notice: storeNotice, bootWriteNeeded };
   },
   clearReadFlags() {
     storeReadOnly = false;
@@ -1056,6 +1063,14 @@ function cleanId(v) {
   return s ? s.slice(0, 48) : null;
 }
 
+/* 无 id 的导入项用内容指纹生成稳定 id：同一份文件反复导入才能按 id 去重。
+   不同 due/p/时间戳会得到不同指纹；文件里完全相同的重复项则合并为一条。 */
+function importFingerprint(kind, item, text) {
+  const raw = [kind, text, item && item.due || '', item && item.p ? 1 : 0,
+    item && item.at || 0, item && item.doneAt || 0].join('\u0000');
+  return crypto.createHash('sha1').update(raw).digest('hex').slice(0, 12);
+}
+
 function sanitizeList(data) {
   const tasksIn = Array.isArray(data) ? data : (data && Array.isArray(data.tasks) ? data.tasks : []);
   const archIn = (!Array.isArray(data) && data && Array.isArray(data.archived)) ? data.archived : [];
@@ -1064,22 +1079,26 @@ function sanitizeList(data) {
   for (const t of tasksIn) {
     const text = cleanText(t && t.text);
     if (!text) continue;
-    const key = cleanId(t.id) || (text + '|' + (t.at || 0));
+    const key = cleanId(t.id) || ('imp-' + importFingerprint('task', t, text));
     if (taskSeen.has(key)) continue;
     taskSeen.add(key);
     tasks.push(TodoTasks.toTask({
       ...t,
-      id: cleanId(t.id) || ('imp-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
+      id: cleanId(t.id) || ('imp-' + importFingerprint('task', t, text)),
       text
     }));
   }
+  const archSeen = new Set();
   const archived = [];
   for (const a of archIn) {
     const text = cleanText(a && a.text);
     if (!text) continue;
+    const key = cleanId(a.id) || ('impa-' + importFingerprint('archived', a, text));
+    if (archSeen.has(key)) continue;
+    archSeen.add(key);
     archived.push(TodoTasks.toArchived({
       ...a,
-      id: cleanId(a.id) || ('impa-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
+      id: cleanId(a.id) || ('impa-' + importFingerprint('archived', a, text)),
       text
     }));
   }
@@ -1396,9 +1415,8 @@ if (!gotLock) {
     store = await readStore();
     // 先定原生外观，再建窗口：深色模式首帧就不会先闪一下浅色
     applyNativeAppearance(store.settings.appearance);
-    // 启动后先算"有待写的改动"：和以前一样，即使什么都不改，退出时也会把
-    // 整理过的数据写回去（例如把 v1 文件升级成 v2）
-    writeDirty = true;
+    // 只有旧格式迁移或损坏重建才需要启动即写回；干净 v2 不再空写、空备份
+    writeDirty = bootWriteNeeded;
     // 开机自启以系统登录项为准（用户可能在任务管理器里关过）
     const asInfo = autostartInfo();
     if (asInfo.supported && store.settings.autostart !== asInfo.enabled) {
