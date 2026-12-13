@@ -20,7 +20,7 @@ npm.cmd start
 npm.cmd test             # = node --test "test/*.test.js"，改了 shared/ 或导入合并逻辑后跑一下
 ```
 
-静态检查（ESLint 10，配置在 `eslint.config.js`；CI 会同时跑 lint 和单测）：
+静态检查（ESLint 10，配置在 `eslint.config.js`；CI 会同时跑 lint、单测，并在 Windows 上做一次 NSIS 打包冒烟）：
 
 ```powershell
 npm.cmd run lint
@@ -32,6 +32,8 @@ npm.cmd run lint
 npm.cmd run dist:nsis      # 安装版（推荐）→ app/dist/sticky-todo-setup-<版本号>.exe
 npm.cmd run dist:portable  # 绿色单文件 → app/dist/sticky-todo.exe（每次启动自解压，慢）
 ```
+
+推送 `v*` tag 后，GitHub Actions 会自动构建安装包并创建 GitHub Release（含 SHA-256 校验文件）。
 
 安装版从点击到窗口可见约 **0.6–1.5 s**；绿色单文件每次启动要先解出 ~106 MB，首次 10 s 以上。
 `dist.js` 默认走 npmmirror 镜像，并把打包用的 Electron 指向 `node_modules/electron/dist`，
@@ -246,5 +248,4 @@ app/
 
 - 窗口骨架、存储与托盘的实现思路来自 [juipper/desk-todo](https://github.com/juipper/desk-todo)（MIT）。
 - 图标由 `scripts/make-icons.js` 从内联 SVG 生成（`icon.ico` 多尺寸 + `icon.png` + `tray-*.png`），不依赖外部素材。
-
 

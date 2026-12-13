@@ -21,13 +21,19 @@ npm.cmd run dist:nsis   # 打安装包 → app/dist/sticky-todo-setup-<版本号
 npm.cmd run dist:portable  # 打绿色单文件 → app/dist/sticky-todo.exe（启动慢）
 ```
 
+## 发布
+
+推送 `v*` tag 会触发 `.github/workflows/release.yml`：在 Windows runner 上跑 lint / 单测、构建 NSIS 安装包，并把 `.exe`、`.blockmap` 和 `SHA256SUMS.txt` 上传到 GitHub Release。工作流也支持手动运行并填写已有 tag，用来补发历史版本。
+
+GitHub Actions 不能写 Gitee，Gitee 侧仍需手动 `git push origin <tag>`。
+
 详细交互、数据格式、调试开关见 [app/README.md](app/README.md)。
 
 ## 仓库结构
 
 ```
 app/             Electron 应用（main.js / preload.js / renderer/）
-.github/         GitHub Actions：ESLint + 单测
+.github/         GitHub Actions：ESLint + 单测 + Windows 打包 / Release
 designs/         早期四套设计原型（a-glass / b-paper / c-capsule / d-rail / v1.html）
 index.html       设计对比页：四方案 iframe 预览 + 对比表 + 设计规律
 docs/            design-v1.md：v1 方案；fly-island-research.md：Fly Island 调研与 Rust 重写评估
@@ -45,7 +51,7 @@ shots/           实机截图与预览合成脚本（poster.html / poster.js）
 ## 当前状态
 
 - 已完成：透明置顶窗、三形态收起/展开与位置换算、边缘条上下拖动/跨中线换边、勾选归档动画、归档撤回、托盘、全局热键（可录制、冲突回滚）、主题/浓度、外观（跟随系统 / 浅色 / 深色）、原子写 + 每日备份、清单导入/导出（JSON v2，按 id 去重合并、记住上次目录）、截止日期（输入框/行内日期胶囊、改期、v1 迁移）、任务文字可双击编辑、删除可撤销、落盘失败自动重试与退出保护、开机自启（静默进托盘）、全部完成提醒、多尺寸图标与托盘线稿、设置/归档面板真模态（inert + ARIA + 焦点还原）、尊重系统「减少动态效果」、托盘切换收起形态与 MOTION2 同步、归档列表按需渲染（打开时前 50 条同步、其余按帧分批）、主清单按截止日期排序、逾期派生视图与独立面板、逾期一键重新安排（今天/明天/选日期）、「今天到期」全部完成通知口径、撤回按冻结日期验收。
-- 发布：v0.3.0 已完成（M1 数据层、M2 日期交互、M3 排序/逾期视图、M4 重新安排/撤回/通知口径、M5 截图/文档/打包与 tag，见 [docs/plan-due-dates.md](docs/plan-due-dates.md)）；安装包为 `app/release/sticky-todo-setup-0.3.0.exe`；CI（ESLint + 单测）已接入。
+- 发布：v0.3.0 已完成（M1 数据层、M2 日期交互、M3 排序/逾期视图、M4 重新安排/撤回/通知口径、M5 截图/文档/打包与 tag，见 [docs/plan-due-dates.md](docs/plan-due-dates.md)）；安装包为 `app/release/sticky-todo-setup-0.3.0.exe`；CI（ESLint + 单测 + Windows 打包）与 tag 自动 Release 已接入。
 - 玻璃：纯 CSS 半透明白卡（30px 连续圆角干净）。原生亚克力曾实现，但 Windows 材质不随圆角裁切、四角露直角，已从代码移除，调研结论留在 `docs/design-v1.md` §7.3 作为后续实验项。
 - 后续：多语言、通知增强、原生玻璃实验（详见 `docs/fly-island-research.md`）。
 

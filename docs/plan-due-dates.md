@@ -296,6 +296,8 @@ git push origin v0.3.0
 git push github v0.3.0
 ```
 
+tag 推送后，GitHub Actions 的 `release.yml` 会在 Windows runner 上构建 NSIS、生成 `SHA256SUMS.txt` 并创建 GitHub Release；也可以用 `workflow_dispatch` 填入已有 tag 补发。Gitee 仍需手动推送 tag。
+
 建议在 M1 完成后先做一次 `v0.3.0-alpha` 内部验证，再进入 M2，避免数据结构返工。
 
 ---
