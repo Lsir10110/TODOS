@@ -24,3 +24,9 @@ _edist/
 
 # 本地安装/升级冒烟残留
 .smoke/
+
+# 本地自检 / UI 回归产物
+app/.selftest-data/
+app/.uitest-data/
+app/.selftest.out
+app/.uitest.out
