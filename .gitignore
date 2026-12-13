@@ -21,3 +21,6 @@ shots/_*
 
 # 临时 Electron 运行时（本机启动兼容用）
 _edist/
+
+# 本地安装/升级冒烟残留
+.smoke/

@@ -9,7 +9,7 @@ Electron + 原生 HTML/CSS/JS，无框架、无网络请求，数据只落在本
 
 ## 快速开始
 
-**用安装版（推荐）**：运行 `app/release/sticky-todo-setup-0.3.0.exe`，装完从开始菜单启动；
+**用安装版（推荐）**：从 [GitHub Releases](https://github.com/Lsir10110/TODOS/releases) 下载 `sticky-todo-setup-<版本号>.exe`（或本地 `npm.cmd run dist:nsis` 后从 `app/release/` 取），装完从开始菜单启动；
 启动到窗口约 **0.6–1.5 s**。绿色版 `sticky-todo.exe` 也能用，但它是自解压单文件，
 **每次启动都要先解出 ~106 MB**，首次启动 10 s 以上——慢是分发方式造成的，不是应用本身。
 

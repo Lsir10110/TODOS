@@ -415,6 +415,21 @@ function railAlignedExpandedRect() {
   return { x, y, width: EXPANDED.width, height: EXPANDED.height };
 }
 
+/* 显示器拔插 / 分辨率或 DPI 变化后，把窗口拉回当前工作区。
+   收起态按锚点重算，展开态夹到最近的显示器；位置记忆跟着更新。 */
+function reclampWindowToDisplays() {
+  if (!win || win.isDestroyed()) return;
+  clearInterval(animTimer);
+  const target = collapsed ? collapsedRect(mode) : clampToWorkArea(win.getBounds());
+  win.setBounds(target, false);
+  if (!collapsed && store && store.settings.rememberPosition !== false) {
+    sessionBounds = { x: target.x, y: target.y };
+    store.settings.bounds = { x: target.x, y: target.y };
+    scheduleWrite();
+  }
+  sendState();
+}
+
 /** 边缘条在"贴边展开窗口"里的局部矩形，渲染层用它做动画起点 */
 function railShellInExpanded() {
   const r = collapsedRect('rail');
@@ -1438,6 +1453,16 @@ if (!gotLock) {
     }
     createTray();
 
+    // 显示器拔插或分辨率/DPI 变化：合并成一次重排，避免连续事件抖动
+    let displayTimer = 0;
+    const onDisplaysChanged = () => {
+      clearTimeout(displayTimer);
+      displayTimer = setTimeout(reclampWindowToDisplays, 150);
+    };
+    screen.on('display-removed', onDisplaysChanged);
+    screen.on('display-metrics-changed', onDisplaysChanged);
+    app.once('will-quit', () => clearTimeout(displayTimer));
+
     // 仅打包后的自检：写一次登录项、读回、撤销
     if (process.env.STICKY_AUTOTEST === '1' && app.isPackaged) require('./dev/hooks').autotest(devContext());
     // 用户配置的热键优先；被占用则退到 Control+Alt+Space
@@ -1482,4 +1507,3 @@ if (!gotLock) {
   // 交给托盘控制，不随窗口关闭退出
   app.on('window-all-closed', () => { });
 }
-

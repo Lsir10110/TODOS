@@ -130,19 +130,25 @@
     btn.classList.toggle('soft', label !== '今天');
   }
 
-  function closeDuePop() {
+  function closeDuePop(opts) {
+    const o = opts || {};
+    const anchor = dueAnchor;
     const pop = $('#duePop');
     if (pop) pop.hidden = true;
     if (pop) pop.setAttribute('inert', '');
-    if (dueAnchor) dueAnchor.setAttribute('aria-expanded', 'false');
+    if (anchor) anchor.setAttribute('aria-expanded', 'false');
     dueAnchor = null;
     dueTarget = null;
+    // 选完日期 / 按 Esc 时把焦点还给触发按钮；点面板外关闭则不抢用户新点击的焦点
+    if (o.restoreFocus && anchor && anchor.isConnected && !document.body.classList.contains('is-collapsed')) {
+      anchor.focus({ preventScroll: true });
+    }
   }
 
   function openDuePop(anchor, target) {
     const pop = $('#duePop');
     if (!pop) return;
-    closeDuePop();
+    closeDuePop({ restoreFocus: false });
     dueTarget = target;
     dueAnchor = anchor;
     const current = target === 'composer'
@@ -174,11 +180,17 @@
 
     const n = Dates.diffDays(todayStr(), due);
     $$('.due-quick button').forEach((b) => b.classList.toggle('on', Number(b.dataset.offset) === n && n >= 0));
+    // 气泡在面板末尾，Tab 顺序到不了；打开后把焦点送进快捷按钮
+    requestAnimationFrame(() => {
+      const first = pop.querySelector('.due-quick button.on') || pop.querySelector('.due-quick button');
+      if (first && !pop.hidden) first.focus({ preventScroll: true });
+    });
   }
 
   function applyDue(date) {
+    const wasComposer = dueTarget === 'composer';
     const clean = Dates.cleanDue(date, todayStr());
-    if (dueTarget === 'composer') {
+    if (wasComposer) {
       composerDue = clean;
       renderComposerDue();
     } else if (dueTarget && dueTarget.id) {
@@ -196,7 +208,7 @@
         }
       }
     }
-    closeDuePop();
+    closeDuePop({ restoreFocus: wasComposer });
   }
 
   /* 逾期行的一键改期：改完立刻离开逾期清单，回主清单对应位置 */
@@ -631,6 +643,25 @@
     let moved = 0;
     let sx = 0;
     let sy = 0;
+    let pendingPt = null;
+    let moveRaf = 0;
+
+    // 高频 pointermove 合并到一帧一次：窗口位置只跟最新坐标，避免 IPC 排队
+    function flushMove() {
+      moveRaf = 0;
+      if (!pendingPt) return;
+      const pt = pendingPt;
+      pendingPt = null;
+      if (api) api.dragMove(pt);
+    }
+    function queueMove(x, y) {
+      pendingPt = { x, y };
+      if (!moveRaf) moveRaf = requestAnimationFrame(flushMove);
+    }
+    function flushNow() {
+      if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0; }
+      flushMove();
+    }
 
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
@@ -638,6 +669,8 @@
       moved = 0;
       sx = e.screenX;
       sy = e.screenY;
+      pendingPt = null;
+      if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0; }
       document.body.classList.add('dragging');
       try { el.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
       if (api) api.dragStart({ x: e.screenX, y: e.screenY });
@@ -647,13 +680,14 @@
     el.addEventListener('pointermove', (e) => {
       if (!down) return;
       moved = Math.max(moved, Math.abs(e.screenX - sx) + Math.abs(e.screenY - sy));
-      if (moved > 3 && api) api.dragMove({ x: e.screenX, y: e.screenY });
+      if (moved > 3) queueMove(e.screenX, e.screenY);
     });
 
     function end() {
       if (!down) return;
       down = false;
       document.body.classList.remove('dragging');
+      flushNow();
       if (api) api.dragEnd();
       if (moved < 5) expand();
     }
@@ -663,6 +697,7 @@
       if (!down) return;
       down = false;
       document.body.classList.remove('dragging');
+      flushNow();
       if (api) api.dragEnd();
     });
   }
@@ -679,6 +714,24 @@
     let peeked = false;
     let sx = 0;
     let sy = 0;
+    let pendingPt = null;
+    let moveRaf = 0;
+
+    function flushMove() {
+      moveRaf = 0;
+      if (!pendingPt) return;
+      const pt = pendingPt;
+      pendingPt = null;
+      if (api) api.railDrag(pt);
+    }
+    function queueMove(x, y) {
+      pendingPt = { x, y };
+      if (!moveRaf) moveRaf = requestAnimationFrame(flushMove);
+    }
+    function flushNow() {
+      if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0; }
+      flushMove();
+    }
 
     rail.addEventListener('pointerenter', () => {
       if (!view.collapsed || view.mode !== 'rail' || dragging) return;
@@ -701,6 +754,8 @@
       dragging = false;
       sx = e.screenX;
       sy = e.screenY;
+      pendingPt = null;
+      if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0; }
       try { rail.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
       e.preventDefault();
     });
@@ -716,7 +771,7 @@
         document.body.classList.add('rail-dragging');
         if (api) api.peek(false);
       }
-      if (dragging && api) api.railDrag({ x: e.screenX, y: e.screenY });
+      if (dragging) queueMove(e.screenX, e.screenY);
     });
 
     function end() {
@@ -725,6 +780,7 @@
       const wasDragging = dragging;
       dragging = false;
       document.body.classList.remove('rail-dragging');
+      if (wasDragging) flushNow();
       if (wasDragging && api) api.railDragEnd();
       if (!wasDragging && moved < 5) expand();
     }
@@ -736,6 +792,7 @@
       const wasDragging = dragging;
       dragging = false;
       document.body.classList.remove('rail-dragging');
+      if (wasDragging) flushNow();
       if (wasDragging && api) api.railDragEnd();
     });
   }
@@ -1072,7 +1129,7 @@
     if (draft == null) input.select();
 
     let closed = false;      // 提交时重建这一行还会再触发一次 blur，close 只能走一遍
-    const close = (save) => {
+    const close = (save, restoreFocus) => {
       if (closed) return;
       // 重绘后同一任务换了个新编辑框，旧框迟到的 blur 不该动现在的编辑状态
       if (editState && editState.input !== input) return;
@@ -1094,6 +1151,10 @@
       }
       // 只更新这一行，不重建列表：否则点向别处的那一下会被吞掉
       fillRowBody(body, t);
+      if (restoreFocus) {
+        const txt = body.querySelector('.row-text');
+        if (txt) txt.focus({ preventScroll: true });
+      }
       if (changed) {
         persist();
         document.body.classList.toggle('urgent', S.tasks.some((x) => x.p && !finishing.has(x.id)));
@@ -1102,12 +1163,12 @@
     input.addEventListener('keydown', (e) => {
       e.stopPropagation();     // 不触发全局快捷键（n 聚焦、Esc 收起）
       if (e.isComposing) return;
-      if (e.key === 'Enter') { e.preventDefault(); close(true); }
-      if (e.key === 'Escape') { e.preventDefault(); close(false); }
+      if (e.key === 'Enter') { e.preventDefault(); close(true, true); }
+      if (e.key === 'Escape') { e.preventDefault(); close(false, true); }
     });
     // 页面持有焦点时，重建列表会在摘掉编辑框之前先派发一次 blur。那不是用户点到别处：
     // 这时保留编辑状态，render() 随后会用新编辑框接上，草稿不丢
-    input.addEventListener('blur', () => { if (!rendering) close(true); });
+    input.addEventListener('blur', () => { if (!rendering) close(true, false); });
   }
 
   function fillRowBody(body, t) {
@@ -1145,6 +1206,9 @@
   }
 
   function renderNow() {
+    // 列表重建会把锚点节点换掉；先关掉气泡，避免 dueAnchor 指向游离节点
+    const openDue = $('#duePop');
+    if (openDue && !openDue.hidden) closeDuePop({ restoreFocus: false });
     const today = todayStr();
     const pending = S.tasks.filter((t) => !finishing.has(t.id));
     const main = Tasks.mainTasks(pending, today);
@@ -1265,13 +1329,31 @@
 
   /* ---------------- 高光跟随 ---------------- */
   function bindPointerLight() {
-    document.addEventListener('mousemove', (e) => {
+    let lightRaf = 0;
+    let lightPt = null;
+    function paintLight() {
+      lightRaf = 0;
+      const pt = lightPt;
+      lightPt = null;
+      if (!pt) return;
+      const body = document.body;
+      if (body.classList.contains('is-collapsed') ||
+          body.classList.contains('morphing') ||
+          body.classList.contains('m2-anim')) return;
       const f = $('#floater');
       if (!f) return;
       const r = f.getBoundingClientRect();
       if (r.width < 2 || r.height < 2) return;
-      f.style.setProperty('--mx', ((e.clientX - r.left) / r.width) * 100 + '%');
-      f.style.setProperty('--my', ((e.clientY - r.top) / r.height) * 100 + '%');
+      f.style.setProperty('--mx', ((pt.x - r.left) / r.width) * 100 + '%');
+      f.style.setProperty('--my', ((pt.y - r.top) / r.height) * 100 + '%');
+    }
+    document.addEventListener('mousemove', (e) => {
+      const body = document.body;
+      if (body.classList.contains('is-collapsed') ||
+          body.classList.contains('morphing') ||
+          body.classList.contains('m2-anim')) return;
+      lightPt = { x: e.clientX, y: e.clientY };
+      if (!lightRaf) lightRaf = requestAnimationFrame(paintLight);
     });
   }
 
@@ -1548,7 +1630,7 @@
       const inField = /^(input|textarea)$/i.test(e.target.tagName || '');
       if (e.key === 'Escape') {
         const pop = $('#duePop');
-        if (pop && !pop.hidden) { closeDuePop(); return; }
+        if (pop && !pop.hidden) { closeDuePop({ restoreFocus: true }); return; }
         if ($('.sheet.open')) { closeSheets(); return; }
         if (inField) { e.target.blur(); return; }
         collapse();
@@ -1636,6 +1718,8 @@
     api.onState((st) => {
       if (!st) return;
       const wasCollapsed = view.collapsed;
+      const wasMode = view.mode;
+      const wasRail = view.railSide;
       view = Object.assign(view, st);
       if (view.mode) S.settings.mode = view.mode;
       document.body.dataset.shape = view.mode || 'pill';
@@ -1648,7 +1732,8 @@
       reflectSettings();
       applyGlass(S.settings.glass);
       if (document.body.classList.contains('morphing')) pendingRender = true;
-      else render();
+      // 只是窗口形态/停靠边变了：列表数据没动，别重建整棵 DOM
+      else if (view.collapsed === wasCollapsed && view.mode === wasMode && view.railSide === wasRail) render();
     });
 
     api.onOpenSettings(() => {
