@@ -21,4 +21,4 @@
 
 - 不要把测试安装目录放在代码工作区：文件扫描会锁住 `resources/app.asar`，NSIS 卸载旧版会报 `Failed to uninstall old application files. Please try running the installer again.: 2`。
 - 从带 `ELECTRON_RUN_AS_NODE=1` 的终端启动已打包应用时，先清掉该变量，否则应用会以 Node 模式退出。
-- 测试用的 `tasks.json` 用无 BOM 的 UTF-8；带 BOM 会被当成损坏文件，备份成 `tasks.json.corrupt-*` 后以空列表启动。
+- 测试用的 `tasks.json` 仍建议用无 BOM 的 UTF-8；主存储和导入现在都能容忍 BOM，但旧版本看到 BOM 仍会当损坏文件。
