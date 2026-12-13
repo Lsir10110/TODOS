@@ -27,6 +27,8 @@ npm.cmd run dist:portable  # 打绿色单文件 → app/dist/sticky-todo.exe（�
 
 GitHub Actions 不能写 Gitee，Gitee 侧仍需手动 `git push origin <tag>`。
 
+发版前的覆盖安装/升级检查见 [docs/release-smoke.md](docs/release-smoke.md)。
+
 详细交互、数据格式、调试开关见 [app/README.md](app/README.md)。
 
 ## 仓库结构
