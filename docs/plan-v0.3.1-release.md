@@ -1,14 +1,15 @@
 # v0.3.1 收尾与发布推进计划
 
-- 状态：**进行中**（2026-12-25 制定；P0–P3 本地可执行部分完成，P4 待执行）
+- 状态：**已完成**（2026-12-25 制定并发布；P0–P4 完成，P3 中覆盖安装 / 卸载器等项按记录未实测）
 - 基线：`f3fad5d`（`master`，工作树干净；GitHub / Gitee API 均确认远端 `master` 同为该提交，无需 pull）
+- 发版结果：**v0.3.1 已于 2026-12-25 发布**，发版提交 `e83aa37`，annotated tag `v0.3.1`（`6365b28`）；GitHub Release：<https://github.com/Lsir10110/TODOS/releases/tag/v0.3.1>
 - 目标版本：**v0.3.1**（补丁发版，内容限于 v0.3.0 之后已合入的 8 个提交，不夹带新功能）
 - 相关记录：[截止日期方案](./plan-due-dates.md)、[发布升级冒烟](./release-smoke.md)
 - 记录原则：只写实际验证过的结论；未验证的项目明确标注，不用推断代替证据
 
-## 1. 现状结论（2026-12-25 核对）
+## 1. 基线现状结论（2026-12-25 制定计划时核对）
 
-- v0.3.1 的代码修复已全部合入（`v0.3.0..f3fad5d`，8 个提交），未发现其它源码待办；它们**尚未发版**，没有 `v0.3.1` tag / GitHub Release。
+- v0.3.1 的代码修复已全部合入（`v0.3.0..f3fad5d`，8 个提交），未发现其它源码待办；**制定计划时**尚未发版，没有 `v0.3.1` tag / GitHub Release（同日已发布，见 P4）。
 - `master` 与两个远端一致，CI（run #13）在 `f3fad5d` 上为 success；Release workflow 支持推送 `v*` tag 自动构建 Windows NSIS 并创建 Release。
 - `npm.cmd run lint` 通过；纯 Node 单测 **31 项中 30 项通过、1 项失败**。失败项在 `app/test/tasks.test.js:39`，是测试自身把「昨天」写死成 `2026-12-20` 的日期脆性，自 2026-12-22 起必挂，属于发版阻塞项。
 - 文档有四处停在旧状态：`README.md`「当前状态」、`app/README.md` 标题、`docs/plan-due-dates.md` 状态与「留到后续」表述、`docs/release-smoke.md` 仅有 0.2.3 → 0.3.0 记录。
@@ -86,16 +87,27 @@
 - 打包后的 `dist/win-unpacked/便签TODO.exe` + 独立 `STICKY_DATA_DIR`：空目录启动输出 `SMOKE_OK tasks=0 readOnly=false` 并写出 v2 store；再以无 BOM 的 `version: 1` 夹具（2 条待办，其中 1 条缺 `due`；1 条归档）启动，输出 `SMOKE_OK tasks=2 readOnly=false`，写回 `version: 2`，缺失的 `due` 补为 `2026-12-25`，原有 `due` `2026-12-30` 与归档日期 `2026-12-01` 保留，设置 `theme=mint / glass=70` 保留，并生成 `backup-2026-12-25.json`。明细见 `docs/release-smoke.md`。
 - 未在本机运行 0.3.1 安装器 / 卸载器（原因见上），也未运行打包版 SELFTEST / UITEST（避免触发打包态开机自启注册表写入）；这两项不在本轮已实测范围内。
 
-### P4 提交、打 tag 与发布
+### P4 提交、打 tag 与发布（2026-12-25，已完成）
 
-- [ ] 审阅 `git diff`，确认无测试产物、临时文件、真实用户数据入库。
-- [ ] 提交：测试修复单独一个提交；版本号、文档、本计划一个发版准备提交（可按实际拆得更细）。
-- [ ] 打 annotated tag `v0.3.1`；推送 `master` 与 tag 到 `origin`（Gitee）和 `github`；只做快进推送，不 force。
-- [ ] 若网络 / 凭据不可用：保留本地提交与本地 tag，在本计划与汇报中写明阻塞点，不宣称已发布，不尝试绕过凭据。
-- [ ] 推送后核对 GitHub Actions Release run 与 Release 资产（exe、blockmap、SHA256SUMS.txt），确认版本为 0.3.1、tag 指向发版提交。
-- [ ] 发布确认后，把结果写回本计划与相关文档（新建一个文档提交并推送到两远端）；工作树保持干净。
+- [x] 审阅 `git diff`，确认无测试产物、临时文件、真实用户数据入库。
+- [x] 提交：测试修复单独一个提交；版本号、文档、本计划一个发版准备提交（可按实际拆得更细）。
+- [x] 打 annotated tag `v0.3.1`；推送 `master` 与 tag 到 `origin`（Gitee）和 `github`；只做快进推送，不 force。
+- [x] 网络：首次 GitHub 走仓库原配置的代理 `127.0.0.1:7897` 连接失败；改用本机当前系统代理 `127.0.0.1:17890`（仅改仓库本地配置）后推送成功，未绕过凭据。
+- [x] 推送后核对 GitHub Actions Release run 与 Release 资产（exe、blockmap、SHA256SUMS.txt），确认版本为 0.3.1、tag 指向发版提交。
+- [x] 发布确认后，把结果写回本计划与相关文档（新建一个文档提交并推送到两远端）；工作树保持干净。
 
 验收：两远端 `master` 一致并包含记录提交；`v0.3.1` tag 与 Release 存在且资产齐全；CI 成功；或阻塞原因如实记录。
+
+执行结果：
+
+- 提交：`753e353` `test: 固定 liftDue 的日期断言`（仅 `app/test/tasks.test.js` 1 行）；`e83aa37` `chore(release): 准备 v0.3.1 并记录验证结果`（7 个文件：版本号、README / app README / plan-due-dates / release-smoke、本计划）。提交前 `git status` 无构建产物、临时文件或真实用户数据。
+- Tag：annotated `v0.3.1`，tag object `6365b28df4376c5292e2e153e78ced4c2b972697`，message `v0.3.1 稳定性与可访问性修复`，剥离后指向 `e83aa37e9ff9e2cf664328880d81799c26c635bf`。
+- 推送（2026-12-25 01:15 左右）：`github`（GitHub）与 `origin`（Gitee）的 `master` 均为 `e83aa37`，`v0.3.1` tag object 均为 `6365b28`，均为快进推送、无 force。首次 `git ls-remote` 发现仓库本地配置 `http.https://github.com.proxy=http://127.0.0.1:7897` 不通（GitHub API 仍可读且指向 `f3fad5d`）；本机系统代理为 `127.0.0.1:17890`（mihomo 在运行），把仓库本地同名配置改为 `17890` 后 `ls-remote`、dry-run 与正式推送均成功。未修改用户的全局 git 配置，未绕过凭据。
+- GitHub Actions：Release run [51632512949](https://github.com/Lsir10110/TODOS/actions/runs/51632512949)（windows-installer，`e83aa37` / `v0.3.1`）**success**，lint、单测、Electron 回归、NSIS 构建、校验和与发布 Release 步骤全部 success；CI run [51632513123](https://github.com/Lsir10110/TODOS/actions/runs/51632513123)（lint-and-test + package-windows）**success**。Release 创建时间 2026-12-25 01:15:03、发布时间 01:18:13（Asia/Shanghai），非 draft、非 prerelease。
+- Release 资产（3 个，状态均为 uploaded）：`sticky-todo-setup-0.3.1.exe` 122,040,491 字节，SHA-256 `3b0ce1c286754d746659c20c5cc33dea272298167c41cb28772b14b29bc981ea`；`sticky-todo-setup-0.3.1.exe.blockmap` 129,151 字节，SHA-256 `68c08a753265d0521f5de6436997f52c11256fe911bc27554424b1c2035c4b17`；`SHA256SUMS.txt` 95 字节（SHA-256 `8ba7977358c2ce40644455ebc6c80b32317d2239b2c335d3a7c18da7fe087524`）。已下载三个资产核对：远端 exe 的 FileVersion / ProductVersion 均为 `0.3.1`，实际 SHA-256 与 `SHA256SUMS.txt` 一致（也等于 GitHub API 的 asset digest）。
+- CI 产出的 exe 与本地独立构建的哈希 / 字节数不同（本地 122,040,437 字节、`387b343a...`；Release 122,040,491 字节、`3b0ce1c2...`），属两次独立构建；v0.3.1 发布资产以 Release 及其 `SHA256SUMS.txt` 为准。
+- 已知未验证项：本机未执行 0.2.3 / 0.3.0 → v0.3.1 真实覆盖安装与卸载器实测（原因见 P3），也未用 Release 资产重新运行安装器；该遗留项已如实写在 README、本计划与 `release-smoke.md`，不宣称已验证，后续需在干净环境或经用户同意后补测。
+- 文档回写：README、app README、plan-due-dates、release-smoke 与本计划已更新为已发布；记录作为单独文档提交推送两远端，最终工作树干净。
 
 ## 4. 风险与回滚
 
@@ -104,18 +116,18 @@
 - **桌面干扰**：Electron 回归会短暂弹窗；逐项串行执行，结束后确认无残留测试进程。
 - **环境限制**：沙箱管道限制属于本会话执行环境问题，不是产品缺陷；最终以官方入口或等价的直接启动证据为准并注明。
 - **远端发布风险**：tag 推送会触发真实 Release。构建失败时先定位；尚未形成 Release 的 tag 可在确认后删除重打，已发布 Release 不擅自覆盖。推送失败不伪造发布状态。
-- **未验证项风险**：干净环境卸载保留 AppData / 真实覆盖安装若无法在本机安全验证，需在发布前由用户确认是否接受该遗留项，或在 Release 说明中列为已知未验证项。
+- **未验证项风险**：本轮因本机已有真实安装，覆盖安装与卸载保留 AppData 未实测；已按已知未验证项如实记录在 README、本计划与 `release-smoke.md`，不宣称已验证，后续需在干净环境补测。
 
 ## 5. 验收清单
 
-- [ ] 单测 31/31、lint 通过
-- [ ] Electron SMOKE / SELFTEST / UITEST 通过
-- [ ] NSIS 安装包构建成功且元数据 / SHA-256 已记录
-- [ ] 隔离冒烟结果已记录（未做的标明原因）
-- [ ] 版本号与文档状态一致
-- [ ] 发版提交与 `v0.3.1` tag 已推送两远端（或已记录阻塞）
-- [ ] GitHub Release 资产核对完成（或已记录阻塞）
-- [ ] 两远端 `master` 一致，工作树干净
+- [x] 单测 31/31、lint 通过
+- [x] Electron SMOKE / SELFTEST / UITEST 通过
+- [x] NSIS 安装包构建成功且元数据 / SHA-256 已记录
+- [x] 隔离冒烟结果已记录（未做的标明原因）
+- [x] 版本号与文档状态一致
+- [x] 发版提交与 `v0.3.1` tag 已推送两远端
+- [x] GitHub Release 资产核对完成
+- [x] 两远端 `master` 一致，工作树干净
 
 ## 6. 执行记录
 
@@ -123,4 +135,5 @@
 - 2026-12-25 00:59–01:01：受限沙箱下官方 e2e 报 `spawn EPERM`，直接启动 Electron 返回 `0x80000003`；取得完整权限后运行官方入口，首轮出现一次未复现的 `SELFTEST_FAIL`（仅保留末 45 行，失败项未知）。
 - 2026-12-25 01:02–01:07：连续 14 次 selftest（53/53）与 3 次官方全量通过；核对真实 AppData 哈希前后一致、无仓库 Electron 残留进程。
 - 2026-12-25 01:08–01:11：NSIS 构建成功并校验版本 / 哈希 / asar；打包版空数据启动与 v1→v2 迁移冒烟通过；因本机已有真实 0.3.0 安装，未执行覆盖安装 / 卸载实测，已记入 `release-smoke.md`。
-- P4（提交、tag、双远端推送、Release 核对）截至本记录尚未执行。
+- 2026-12-25 01:15–01:18：提交 `753e353`（测试修复）、`e83aa37`（发版准备）；打 annotated tag `v0.3.1`（`6365b28` → `e83aa37`）并推送到 GitHub / Gitee；Release run 51632512949 与 CI run 51632513123 均成功；核对 Release 3 个资产并下载校验（exe 版本 0.3.1、SHA-256 与 `SHA256SUMS.txt` 一致）。
+- 2026-12-25 01:20：README / app README / `plan-due-dates.md` / `release-smoke.md` 与本计划更新为已发布；新建文档记录提交并推送两远端，v0.3.1 收尾完成。

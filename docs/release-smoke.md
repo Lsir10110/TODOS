@@ -17,13 +17,14 @@
 - 测试前后真实 `%APPDATA%\StickyTodo` 的文件哈希一致，安装/卸载未触碰真实数据。
 - 未在本机验证「卸载器保留默认 AppData」这一条，发版前在干净环境补一次。
 
-## 本次记录（2026-12-25，v0.3.1 候选）
+## 本次记录（2026-12-25，v0.3.1 已发布）
 
 - `npm.cmd run dist:nsis` 构建成功：`app/dist/sticky-todo-setup-0.3.1.exe`，122,040,437 字节，FileVersion / ProductVersion 均为 0.3.1（未签名）；SHA-256 `387b343a037542b9d5bc69d78c4d0b0f5edc7be2bf88bde2bc9e60686f2ea108`。解包后的 `dist/win-unpacked/resources/app.asar` 内版本为 0.3.1。
 - 打包后的 `app/dist/win-unpacked/便签TODO.exe` 用独立 `STICKY_DATA_DIR` 跑 `STICKY_SMOKE=1`：空目录输出 `SMOKE_OK tasks=0 readOnly=false`，写出 `version: 2` 的 store。
 - 同一打包程序读入无 BOM 的 `version: 1` store（2 条待办，其中 1 条缺 `due`；1 条归档）：输出 `SMOKE_OK tasks=2 readOnly=false`，写回 `version: 2`；缺失的 `due` 补为 `2026-12-25`，原有 `due` 2026-12-30 与归档日期 2026-12-01 保留，`theme=mint` / `glass=70` 保留，生成 `backup-2026-12-25.json`。
 - 测试前后真实 `%APPDATA%\StickyTodo` 的三个文件哈希一致（`tasks.json` 仍为 version 2、0 条待办 / 3 条归档）。
 - **未执行** 0.2.3 / 0.3.0 → 0.3.1 的真实覆盖安装与卸载器实测：本机已安装 v0.3.0（HKLM 卸载项、开始菜单快捷方式 `便签TODO.lnk`、`C:\Program Files\sticky-todo`），运行安装器会替换真实安装。`build.nsis.deleteAppDataOnUninstall=false` 只是配置证据，不等于卸载器实测；「卸载器保留默认 AppData」仍需在干净 Windows 用户/虚机或用户明确同意后补测。
+- 发布核对（2026-12-25）：tag `v0.3.1` 指向发版提交 `e83aa37` 并推送到 Gitee / GitHub；GitHub Release workflow run `51632512949`（windows-installer）与 CI run `51632513123` 均成功。Release 资产 3 个：`sticky-todo-setup-0.3.1.exe` 122,040,491 字节，SHA-256 `3b0ce1c286754d746659c20c5cc33dea272298167c41cb28772b14b29bc981ea`；`sticky-todo-setup-0.3.1.exe.blockmap` 129,151 字节；`SHA256SUMS.txt` 95 字节。已下载 Release 资产核对：exe 的 FileVersion / ProductVersion 均为 0.3.1，实际 SHA-256 与 `SHA256SUMS.txt` 一致（也等于 GitHub API 的 asset digest）。CI 产出的 exe 是独立构建，字节数（122,040,491）与本地构建（122,040,437，SHA-256 `387b...`）不同；以 Release 资产及其 `SHA256SUMS.txt` 为准。本次只核对了已发布安装包的版本与校验和，**未用 Release 资产重新执行安装/卸载**。
 
 ## 注意
 

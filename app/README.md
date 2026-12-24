@@ -179,7 +179,7 @@ app/
 深色主题（`html[data-appearance="dark"]` 覆盖令牌，原生菜单与 `prefers-color-scheme` 同步）、
 归档列表按需渲染（关闭时不建 DOM，打开时前 50 条同步、其余按帧分批）。
 
-v0.3.1 补齐：主存储与导入兼容 UTF-8 BOM；无 `id` 导入按内容指纹生成稳定 id，并对归档做文件内去重；干净 v2 启动不再空写和空备份；逾期「选日期」气泡可交互，开关 / 色块 / 行操作补齐 ARIA，任务文字可用 Enter / F2 编辑；边缘条丢失 `pointerleave` 后自动缩回，`pointermove` 按帧合并，显示器变化后窗口回夹到工作区；主存储拆为 `main/store.js`，`npm run test:e2e` 已接入 CI。
+v0.3.1 补齐：主存储与导入兼容 UTF-8 BOM；无 `id` 导入按内容指纹生成稳定 id，并对归档做文件内去重；干净 v2 启动不再空写和空备份；逾期「选日期」气泡可交互，开关 / 色块 / 行操作补齐 ARIA，任务文字可用 Enter / F2 编辑；边缘条丢失 `pointerleave` 后自动缩回，`pointermove` 按帧合并，显示器变化后窗口回夹到工作区；主存储拆为 `main/store.js`，`npm run test:e2e` 已接入 CI。2026-12-25 已发布；验证范围与未验证项见[发布记录](../docs/plan-v0.3.1-release.md)。
 
 安全与健壮性：渲染进程沙箱化（`sandbox` + `contextIsolation`，无 Node），IPC 只认主窗口的主框架；页面不许开新窗口、
 导航到别处或嵌 `webview`，不向系统申请任何权限；渲染进程崩溃自动重载（见上表「界面崩溃」）；
